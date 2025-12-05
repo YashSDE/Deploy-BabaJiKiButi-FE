@@ -89,7 +89,7 @@ const TestimonialSection = () => {
     gsap.set(cards, {
       y: 70,
       scale: 0.92,
-      rotation: 0,
+      rotation: 0,  
       autoAlpha: 0,
       filter: "blur(10px)",
       transformOrigin: "50% 70%",

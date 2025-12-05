@@ -39,6 +39,8 @@ export default function PaymentSection({ userId: userIdProp }) {
 
   const [coupon, setCoupon] = useState("");
   const [couponApplied, setCouponApplied] = useState(null);
+  const [isBuyNow, setIsBuyNow] = useState(false);
+
 
   /* ---------- local cache helpers (same key as AddressPage) ---------- */
   const cacheKey = userId ? `addr_cache:${userId}` : null;
@@ -167,25 +169,71 @@ export default function PaymentSection({ userId: userIdProp }) {
   }, [cacheKey, bumpKey, userId]);
 
   /* -------- cart: fetch live from server -------- */
-  useEffect(() => {
-    if (!userId) return;
-    let ignore = false;
-    (async () => {
-      try {
-        setCartLoading(true);
-        setCartError("");
-        const c = await cartApi.getCart(userId);
-        if (!ignore) setCart(c || { items: [] });
-      } catch (e) {
-        if (!ignore) setCartError(e?.message || "Failed to load cart");
-      } finally {
-        if (!ignore) setCartLoading(false);
-      }
-    })();
+ /* -------- cart: fetch live from server OR use BUY NOW payload -------- */
+useEffect(() => {
+  if (!userId) return;
+  let ignore = false;
+
+  // 1) Try to read BUY NOW payload
+  const readPendingBuy = () => {
+    try {
+      const raw = sessionStorage.getItem("PENDING_BUY");
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || !parsed.productId || !parsed.qty) return null;
+      return parsed;
+    } catch {
+      return null;
+    }
+  };
+
+  const pending = readPendingBuy();
+
+  if (pending) {
+    // BUY NOW mode: build a fake cart with a single item
+    setIsBuyNow(true);
+    setCartLoading(false);
+    setCartError("");
+
+    if (!ignore) {
+      setCart({
+        items: [
+          {
+            productId: pending.productId,
+            productName: pending.name || "Selected product",
+            qty: Number(pending.qty || 1),
+            mrp: pending.mrp ?? pending.sellingPrice,
+            sellingPrice: pending.sellingPrice,
+            productImg: pending.productImg || null,
+          },
+        ],
+      });
+    }
+
     return () => {
       ignore = true;
     };
-  }, [userId]);
+  }
+
+  // 2) Normal flow: load full cart from backend
+  (async () => {
+    try {
+      setCartLoading(true);
+      setCartError("");
+      const c = await cartApi.getCart(userId);
+      if (!ignore) setCart(c || { items: [] });
+    } catch (e) {
+      if (!ignore) setCartError(e?.message || "Failed to load cart");
+    } finally {
+      if (!ignore) setCartLoading(false);
+    }
+  })();
+
+  return () => {
+    ignore = true;
+  };
+}, [userId]);
+
 
   /* -------- redirect only if server+cache both have no default -------- */
   useEffect(() => {

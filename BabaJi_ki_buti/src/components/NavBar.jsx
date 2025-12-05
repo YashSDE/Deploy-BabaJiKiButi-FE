@@ -8,6 +8,8 @@ import { wishlistApi } from "../auth/wishlist/wishlistApi";
 import SearchBar from "../utils/SearchBar";
 import styled from "styled-components";        // 👈 NEW
 import { createPortal } from "react-dom";      // 👈 NEW
+import { cartApi } from "../auth/cart/cartApi";
+
 
 /* ---------- small helpers ---------- */
 const isPointerFineNow = () =>
@@ -30,6 +32,8 @@ export default function NavBar() {
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isTherapyOpen, setIsTherapyOpen] = useState(false);
   const [isCategoryOpen, setIsCategoryOpen] = useState(false);
+  const [isMobileCategoryOpen, setIsMobileCategoryOpen] = useState(false);
+  const [cartCount, setCartCount] = useState(0);
 
   // wishlist count
   const [wishlistCount, setWishlistCount] = useState(0);
@@ -45,6 +49,13 @@ export default function NavBar() {
   const firstTherapyItemRef = useRef(null);
 
   const hoverTimers = useRef({ services: null, therapy: null, category: null });
+
+
+
+
+
+
+
 
   /* -------------------------- outside click close ---------------------- */
   useEffect(() => {
@@ -80,6 +91,12 @@ export default function NavBar() {
     return () => document.removeEventListener("mousedown", onDocClick);
   }, []);
 
+
+
+
+
+
+
   /* ----------------------- body scroll lock (mobile) ------------------- */
   useEffect(() => {
     const el = document.documentElement;
@@ -96,19 +113,110 @@ export default function NavBar() {
     };
   }, [isMobileMenuOpen]);
 
+  // ------------------------------ data ---------------------------------
   /* ------------------------------ data --------------------------------- */
   const categories = [
-    { name: "Energy & Stamina", icon: "/images/c1.png", path: "/oil" },
-    { name: "Pain Relief", icon: "/images/c2.png", path: "/rice" },
-    { name: "Hair & Skin Care", icon: "/images/c3.png", path: "/jaggery" },
-    { name: "Digestive Health", icon: "/images/c4.png", path: "/spices" },
-    { name: "Men's Health", icon: "/images/c5.png", path: "/immunity" },
-    { name: "Women's Health", icon: "/images/c6.png", path: "/breakfast-snacks" },
-    { name: "Weight Management", icon: "/images/c7.png", path: "/grains-pulses" },
-    { name: "Specialized Health", icon: "/images/c7.png", path: "/grains-pulses" },
-    { name: "Nutritional Supplements", icon: "/images/c7.png", path: "/grains-pulses" },
-    { name: "Immunity & General Wellness", icon: "/images/c7.png", path: "/grains-pulses" },
+    {
+      id: 1,
+      slug: "ENERGY_STAMINA",
+      name: "Energy & Stamina",
+      icon: "/images/c1.png",
+    },
+    {
+      id: 2,
+      slug: "PAIN_RELIEF",
+      name: "Pain Relief",
+      icon: "/images/c2.png",
+    },
+    {
+      id: 3,
+      slug: "HAIR_SKIN_CARE",
+      name: "Hair & Skin Care",
+      icon: "/images/c3.png",
+    },
+    {
+      id: 4,
+      slug: "DIGESTIVE_HEALTH",
+      name: "Digestive Health",
+      icon: "/images/c4.png",
+    },
+    {
+      id: 5,
+      slug: "MENS_HEALTH",
+      name: "Men's Health",
+      icon: "/images/c5.png",
+    },
+    {
+      id: 6,
+      slug: "WOMENS_HEALTH",
+      name: "Women's Health",
+      icon: "/images/c6.png",
+    },
+    {
+      id: 7,
+      slug: "WEIGHT_MANAGEMENT",
+      name: "Weight Management",
+      icon: "/images/c7.png",
+    },
+    {
+      id: 8,
+      slug: "SPECIALIZED_HEALTH",
+      name: "Specialized Health",
+      icon: "/images/c7.png",
+    },
+    {
+      id: 9,
+      slug: "NUTRITIONAL_SUPPLEMENTS",
+      name: "Nutritional Supplements",
+      icon: "/images/c7.png",
+    },
+    {
+      id: 10,
+      slug: "IMMUNITY_GENERAL_WELLNESS",
+      name: "Immunity & General Wellness",
+      icon: "/images/c7.png",
+    },
   ];
+
+  const goToCategory = (cat) => {
+    if (!cat) return;
+
+    const id =
+      cat.id ??
+      cat.categoryId ??
+      cat.idCategory ??
+      null;
+
+    const name =
+      cat.name ||
+      cat.categoryName ||
+      cat.title ||
+      "";
+
+    // optional: also use slug if you want it in URL
+    const slug =
+      cat.slug ||
+      cat.categorySlug ||
+      null;
+
+    if (id == null && !name) {
+      console.warn("Category has no id or name:", cat);
+      return;
+    }
+
+    setIsCategoryOpen(false);
+    setIsMobileMenuOpen(false);
+
+    // Build URL with id + name, and slug if available
+    const params = new URLSearchParams();
+    if (id != null) params.set("categoryId", String(id));
+    if (name) params.set("category", name);
+    if (slug) params.set("slug", slug);
+
+    navigate(`/shop?${params.toString()}`);
+    window.scrollTo({ top: 0, behavior: "instant" });
+  };
+
 
   /* --------------------------- keyboard a11y --------------------------- */
   const onServicesKeyDown = useCallback(
@@ -142,6 +250,7 @@ export default function NavBar() {
       ) {
         e.preventDefault();
         setIsCategoryOpen(true);
+
       }
     },
     [isCategoryOpen]
@@ -218,6 +327,51 @@ export default function NavBar() {
     };
   }, [authReady, userId]);
 
+
+  /* -------------------------- cart count sync --------------------------- */
+  useEffect(() => {
+    let alive = true;
+
+    async function fetchCartCount() {
+      if (!authReady || !userId) {
+        if (alive) setCartCount(0);
+        return;
+      }
+      try {
+        const c = await cartApi.getCart(userId);
+        if (!alive) return;
+        const items = c?.items ?? [];
+        const count =
+          Number(
+            c?.totalQty ??
+            items.reduce((n, it) => n + (Number(it.qty) || 0), 0)
+          ) || 0;
+        setCartCount(count);
+      } catch {
+        if (alive) setCartCount(0);
+      }
+    }
+
+    fetchCartCount();
+
+    const onChanged = async (e) => {
+      const d = e?.detail || {};
+      if (authReady && d.userId && String(d.userId) !== String(userId)) return;
+
+      if (typeof d.count === "number") {
+        setCartCount(d.count);
+      } else {
+        fetchCartCount();
+      }
+    };
+
+    window.addEventListener("cart:changed", onChanged);
+    return () => {
+      alive = false;
+      window.removeEventListener("cart:changed", onChanged);
+    };
+  }, [authReady, userId]);
+
   /* -------------------------- auth redirects --------------------------- */
   useEffect(() => {
     if (loading) return;
@@ -248,7 +402,8 @@ export default function NavBar() {
     setIsServicesOpen,
     setIsTherapyOpen,
     setIsCategoryOpen,
-    setIsProfileOpen
+    setIsProfileOpen,
+    setIsMobileMenuOpen
   );
 
   /* ------------------------------- render ------------------------------ */
@@ -334,10 +489,10 @@ export default function NavBar() {
                   onMouseEnter={() =>
                     isPointerFineNow() &&
                     (clearTimeout(hoverTimers.current.services),
-                    (hoverTimers.current.services = setTimeout(
-                      () => setIsServicesOpen(true),
-                      70
-                    )))
+                      (hoverTimers.current.services = setTimeout(
+                        () => setIsServicesOpen(true),
+                        70
+                      )))
                   }
                   onKeyDown={onServicesKeyDown}
                   aria-haspopup="menu"
@@ -346,9 +501,8 @@ export default function NavBar() {
                 >
                   SERVICES
                   <svg
-                    className={`w-4 h-4 transition ${
-                      isServicesOpen ? "rotate-180" : ""
-                    }`}
+                    className={`w-4 h-4 transition ${isServicesOpen ? "rotate-180" : ""
+                      }`}
                     viewBox="0 0 20 20"
                     fill="currentColor"
                   >
@@ -418,9 +572,8 @@ export default function NavBar() {
                       >
                         <span>Therapy Services</span>
                         <svg
-                          className={`w-4 h-4 transition ${
-                            isTherapyOpen ? "rotate-180" : ""
-                          }`}
+                          className={`w-4 h-4 transition ${isTherapyOpen ? "rotate-180" : ""
+                            }`}
                           viewBox="0 0 20 20"
                           fill="currentColor"
                         >
@@ -510,23 +663,14 @@ export default function NavBar() {
                   onMouseEnter={() =>
                     isPointerFineNow() && setIsCategoryOpen(true)
                   }
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      setIsCategoryOpen((v) => !v);
-                    } else if (e.key === "Escape") {
-                      setIsCategoryOpen(false);
-                      categoryBtnRef?.current?.focus?.();
-                    }
-                  }}
+                  onKeyDown={onCategoryKeyDown}
                   aria-haspopup="menu"
                   aria-expanded={isCategoryOpen}
                 >
                   CATEGORY
                   <svg
-                    className={`w-4 h-4 transition ${
-                      isCategoryOpen ? "rotate-180" : ""
-                    }`}
+                    className={`w-4 h-4 transition ${isCategoryOpen ? "rotate-180" : ""
+                      }`}
                     viewBox="0 0 24 24"
                     fill="none"
                     stroke="currentColor"
@@ -551,18 +695,10 @@ export default function NavBar() {
                     <div className="relative px-6 md:px-10 py-10 md:py-12">
                       <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-6 md:gap-8 mb-8 place-items-center">
                         {categories.map((category, i) => (
-                          <a
+                          <button
                             key={i}
-                            href={category.path}
-                            onClick={(e) => {
-                              e.preventDefault();
-                              setIsCategoryOpen(false);
-                              window.scrollTo({
-                                top: 0,
-                                behavior: "instant",
-                              });
-                              window.location.href = category.path;
-                            }}
+                            type="button"
+                            onClick={() => goToCategory(category)}
                             className="group flex flex-col items-center text-center h-full max-w-[160px]"
                             role="menuitem"
                           >
@@ -578,18 +714,16 @@ export default function NavBar() {
                                 {category.name}
                               </span>
                             </div>
-                          </a>
+                          </button>
                         ))}
                       </div>
 
                       <div className="flex justify-center">
                         <Link
                           to="/shop"
-                          onClick={(e) => {
-                            e.preventDefault();
+                          onClick={() => {
                             setIsCategoryOpen(false);
                             window.scrollTo({ top: 0, behavior: "instant" });
-                            window.location.href = "/shop";
                           }}
                           className="px-6 md:px-8 py-2.5 md:py-3 border border-[#f6cfc0] text-[#9f4c4c] rounded-xl font-semibold text-sm tracking-wide bg-white/60 backdrop-blur-sm hover:bg-[#faeade]/90 hover:text-[#6a2c2c] shadow-sm hover:shadow-md transition-all duration-200"
                         >
@@ -625,8 +759,17 @@ export default function NavBar() {
               </li>
 
               <li className="shrink-0">
+                {/* <Link
+                  to="/subscribe"
+                  className="hover:text-amber-700"
+                  onClick={() =>
+                    window.scrollTo({ top: 0, behavior: "instant" })
+                  }
+                >
+                  JOIN MEMBERSHIP
+                </Link> */}
                 <Link
-                  to="/blog"
+
                   className="hover:text-amber-700"
                   onClick={() =>
                     window.scrollTo({ top: 0, behavior: "instant" })
@@ -668,8 +811,8 @@ export default function NavBar() {
                   authReady
                     ? "Wishlist"
                     : loading
-                    ? "Checking session…"
-                    : "Sign in to view Wishlist"
+                      ? "Checking session…"
+                      : "Sign in to view Wishlist"
                 }
               >
                 <svg
@@ -769,7 +912,7 @@ export default function NavBar() {
 
             {/* Mobile actions */}
             <div className="lg:hidden flex items-center gap-1 sm:gap-2 shrink-0">
-              <CartMenu userId={userId} />
+
               <button
                 onClick={() => setIsMobileMenuOpen((v) => !v)}
                 className="p-2 rounded-full hover:bg-gray-100 min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px]"
@@ -803,27 +946,34 @@ export default function NavBar() {
           <div className="lg:hidden fixed inset-0 z-[80]">
             {/* Backdrop */}
             <button
-              className="absolute inset-0 bg-black/30 z-40"
+              className="absolute inset-0 bg-black/40 backdrop-blur-[1px] z-40"
               onClick={() => setIsMobileMenuOpen(false)}
               aria-label="Close menu backdrop"
             />
 
             {/* Drawer */}
             <div
-              className="absolute right-0 top-0 h-dvh w-full max-w-[min(85vw,420px)] bg-white shadow-xl overflow-y-auto overscroll-contain z-50"
+              className="absolute right-0 top-0 h-dvh w-full max-w-[min(85vw,420px)] bg-white rounded-l-3xl shadow-2xl overflow-y-auto overscroll-contain z-50 flex flex-col"
               role="dialog"
               aria-modal="true"
             >
               {/* Header */}
-              <div className="sticky top-0 bg-white border-b border-gray-200 px-4 py-3 flex items-center justify-between z-10">
-                <span className="font-semibold text-gray-800">Menu</span>
+              <div className="sticky top-0 bg-white/90 backdrop-blur border-b border-gray-200 px-4 py-3 flex items-center justify-between z-10">
+                <div className="flex flex-col">
+                  <span className="text-sm font-semibold text-gray-900 tracking-wide">
+                    Menu
+                  </span>
+                  <span className="text-[11px] text-gray-500">
+                    Navigate quickly through Babaji Ki Buti
+                  </span>
+                </div>
                 <button
                   onClick={() => setIsMobileMenuOpen(false)}
-                  className="p-2 rounded-full hover:bg-gray-100"
+                  className="p-2 rounded-full hover:bg-gray-100 active:scale-95 transition"
                   aria-label="Close menu"
                 >
                   <svg
-                    className="w-5 h-5"
+                    className="w-6 h-6 text-gray-700"
                     viewBox="0 0 24 24"
                     fill="currentColor"
                   >
@@ -833,42 +983,45 @@ export default function NavBar() {
               </div>
 
               {/* Search in drawer */}
-              <div className="px-4 pt-3">
+              <div className="px-4 pt-3 pb-2 border-b border-gray-100">
                 <SearchBar />
               </div>
 
               {/* Drawer content */}
-              <div className="px-4 py-3 space-y-2 pb-24">
-                <NavMobileLink
-                  to="/"
-                  onDone={() => setIsMobileMenuOpen(false)}
-                >
-                  HOME
-                </NavMobileLink>
-                <NavMobileLink
-                  to="/about"
-                  onDone={() => setIsMobileMenuOpen(false)}
-                >
-                  ABOUT US
-                </NavMobileLink>
-                <NavMobileLink
-                  to="/shop"
-                  onDone={() => setIsMobileMenuOpen(false)}
-                >
-                  SHOP NOW
-                </NavMobileLink>
+              <div className="px-4 py-3 space-y-4 pb-24 text-sm">
+                {/* Primary links */}
+                <div className="space-y-1 rounded-2xl bg-gray-50/80 border border-gray-100 px-3 py-2">
+                  <NavMobileLink
+                    to="/"
+                    onDone={() => setIsMobileMenuOpen(false)}
+                  >
+                    HOME
+                  </NavMobileLink>
+                  <NavMobileLink
+                    to="/about"
+                    onDone={() => setIsMobileMenuOpen(false)}
+                  >
+                    ABOUT US
+                  </NavMobileLink>
+                  <NavMobileLink
+                    to="/shop"
+                    onDone={() => setIsMobileMenuOpen(false)}
+                  >
+                    SHOP NOW
+                  </NavMobileLink>
+                </div>
+
 
                 {/* CATEGORY (mobile) */}
-                <div>
+                <div className="rounded-2xl border border-gray-100 bg-white px-3 py-2 shadow-[0_1px_4px_rgba(15,23,42,0.04)]">
                   <button
-                    onClick={() => setIsCategoryOpen((v) => !v)}
-                    className="w-full flex items-center justify-between px-2 py-2 rounded-lg text-gray-800 hover:bg-gray-50"
+                    onClick={() => setIsMobileCategoryOpen((v) => !v)}
+                    className="w-full flex items-center justify-between py-1.5 text-gray-800"
                   >
-                    <span>CATEGORY</span>
+                    <span className="font-medium tracking-wide">CATEGORY</span>
                     <svg
-                      className={`w-4 h-4 transition ${
-                        isCategoryOpen ? "rotate-180" : ""
-                      }`}
+                      className={`w-4 h-4 transition-transform ${isMobileCategoryOpen ? "rotate-180" : ""
+                        }`}
                       viewBox="0 0 24 24"
                       fill="none"
                       stroke="currentColor"
@@ -876,47 +1029,45 @@ export default function NavBar() {
                       <path strokeWidth={2} d="M19 9l-7 7-7-7" />
                     </svg>
                   </button>
-                  {isCategoryOpen && (
-                    <div className="mt-1 ml-1 grid grid-cols-2 gap-2">
+
+                  {isMobileCategoryOpen && (
+                    <div className="mt-2 grid grid-cols-2 gap-2 pb-1">
                       {categories.map((c, i) => (
-                        <Link
+                        <button
                           key={i}
-                          to={c.path}
+                          type="button"
                           onClick={() => {
-                            setIsCategoryOpen(false);
-                            setIsMobileMenuOpen(false);
-                            window.scrollTo({
-                              top: 0,
-                              behavior: "instant",
-                            });
+                            goToCategory(c);
+                            setIsMobileCategoryOpen(false);   // close accordion
+                            setIsMobileMenuOpen(false);       // close whole drawer
                           }}
-                          className="flex items-center gap-2 p-2 rounded-lg hover:bg-gray-50"
+                          className="flex items-center gap-2 p-2 rounded-xl hover:bg-gray-50 border border-gray-100"
                         >
                           <img
                             src={c.icon}
                             alt={c.name}
-                            className="h-10 w-10 object-contain"
+                            className="h-9 w-9 object-contain rounded-lg bg-gray-50"
                           />
-                          <span className="text-sm text-gray-700 line-clamp-2">
+                          <span className="text-xs text-gray-700 line-clamp-2 text-left">
                             {c.name}
                           </span>
-                        </Link>
+                        </button>
                       ))}
                     </div>
                   )}
                 </div>
 
+
                 {/* SERVICES (mobile) */}
-                <div>
+                <div className="rounded-2xl border border-gray-100 bg-white px-3 py-2 shadow-[0_1px_4px_rgba(15,23,42,0.04)]">
                   <button
                     onClick={() => setIsMobileServicesOpen((v) => !v)}
-                    className="w-full flex items-center justify-between px-2 py-2 rounded-lg text-gray-800 hover:bg-gray-50"
+                    className="w-full flex items-center justify-between py-1.5 text-gray-800"
                   >
-                    <span>SERVICES</span>
+                    <span className="font-medium tracking-wide">SERVICES</span>
                     <svg
-                      className={`w-4 h-4 transition ${
-                        isMobileServicesOpen ? "rotate-180" : ""
-                      }`}
+                      className={`w-4 h-4 transition-transform ${isMobileServicesOpen ? "rotate-180" : ""
+                        }`}
                       viewBox="0 0 24 24"
                       fill="none"
                       stroke="currentColor"
@@ -924,8 +1075,9 @@ export default function NavBar() {
                       <path strokeWidth={2} d="M19 9l-7 7-7-7" />
                     </svg>
                   </button>
+
                   {isMobileServicesOpen && (
-                    <div className="mt-1 ml-1 space-y-1">
+                    <div className="mt-2 space-y-1 pb-1">
                       <NavMobileLink
                         to="/opd"
                         onDone={() => setIsMobileMenuOpen(false)}
@@ -978,71 +1130,92 @@ export default function NavBar() {
                   )}
                 </div>
 
-                <NavMobileLink
-                  to="/blog"
-                  onDone={() => setIsMobileMenuOpen(false)}
-                >
-                  OUR BLOGS
-                </NavMobileLink>
-                <NavMobileLink
-                  to="/contact"
-                  onDone={() => setIsMobileMenuOpen(false)}
-                >
-                  CONTACTS
-                </NavMobileLink>
+                {/* CONTACT */}
+                <div className="rounded-2xl border border-gray-100 bg-white px-3 py-2 shadow-[0_1px_4px_rgba(15,23,42,0.04)]">
+                  <NavMobileLink
+                    to="/contact"
+                    onDone={() => setIsMobileMenuOpen(false)}
+                  >
+                    CONTACTS
+                  </NavMobileLink>
+                </div>
 
-                <div className="pt-2 border-t border-gray-200">
+                {/* Wishlist + Cart */}
+                <div className="pt-2 border-t border-gray-100 space-y-2">
                   <button
                     type="button"
                     onClick={(e) => {
                       onWishlistClick(e);
                       setIsMobileMenuOpen(false);
                     }}
-                    className="relative flex items-center justify-between w-full px-2 py-2 rounded-lg text-gray-800 hover:bg-gray-50"
+                    className="relative flex items-center justify-between w-full px-2.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-gray-800 transition"
                     aria-label="Wishlist"
                     disabled={loading}
                     title={
                       authReady
                         ? "Wishlist"
                         : loading
-                        ? "Checking session…"
-                        : "Sign in to view Wishlist"
+                          ? "Checking session…"
+                          : "Sign in to view Wishlist"
                     }
                   >
                     <span className="flex items-center gap-2">
                       <svg
-                        className="w-5 h-5 text-gray-600"
+                        className="w-5 h-5 text-rose-600"
                         fill="currentColor"
                         viewBox="0 0 24 24"
                       >
                         <path d="M11.645 20.91l-.007-.003-.022-.01a15.247 15.247 0 01-.383-.187 25.18 25.18 0 01-4.244-2.832C4.688 15.36 2.25 12.686 2.25 9.5 2.25 7.014 4.285 5 6.75 5c1.494 0 2.904.73 3.75 1.874A4.725 4.725 0 0114.25 5c2.465 0 4.5 2.014 4.5 4.5 0 3.186-2.438 5.86-4.739 8.378a25.175 25.175 0 01-4.244 2.832 15.247 15.247 0 01-.383.187l-.022.01-.007.003-.003.001a.75.75 0 01-.644 0l-.003-.001z" />
                       </svg>
-                      <span>Wishlist</span>
+                      <span className="text-sm">Wishlist</span>
                     </span>
                     <span className="min-w-[22px] h-[22px] px-1 rounded-full bg-rose-600 text-white text-xs grid place-items-center">
                       {wishlistCount > 99 ? "99+" : wishlistCount}
                     </span>
                   </button>
 
-                  <Link
-                    to="/cart"
+                  <button
+                    type="button"
                     onClick={() => {
+                      navigate("/cart");
                       setIsMobileMenuOpen(false);
                       window.scrollTo({ top: 0, behavior: "instant" });
                     }}
-                    className="flex items-center justify-between px-2 py-2 rounded-lg text-gray-800 hover:bg-gray-50"
+                    className="relative flex items-center justify-between w-full px-2.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-gray-800 transition"
+                    aria-label="Cart"
                   >
-                    <CartMenu userId={userId} />
-                  </Link>
+                    <span className="flex items-center gap-2">
+                      <svg
+                        xmlns="http://www.w3.org/2000/svg"
+                        className="w-5 h-5 text-amber-700"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        stroke="currentColor"
+                        strokeWidth={1.5}
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M2.25 3h1.386c.51 0 .955.343 1.09.835l.383 1.437M7.5 14.25h9.75a1.5 1.5 0 0 0 1.46-1.154l1.5-6A1.5 1.5 0 0 0 18.75 5.25H5.109m2.391 9L5.25 5.25m2.25 9-1.125 4.5m0 0h12.75m-12.75 0A1.125 1.125 0 1 0 8.625 19.5 1.125 1.125 0 0 0 7.5 18.75Zm11.625 0a1.125 1.125 0 1 0 0 2.25 1.125 1.125 0 0 0 0-2.25Z"
+                        />
+                      </svg>
+                      <span className="text-sm">Cart</span>
+                    </span>
+                    <span className="min-w-[22px] h-[22px] px-1 rounded-full bg-amber-500 text-white text-xs grid place-items-center">
+                      {cartCount > 99 ? "99+" : cartCount}
+                    </span>
+                  </button>
+
                 </div>
 
-                <div className="pt-3 border-t border-gray-200">
+                {/* Auth section */}
+                <div className="pt-3 border-t border-gray-100">
                   {loading ? (
                     <div className="px-2 py-2 text-gray-500 text-sm">
                       Checking session…
                     </div>
                   ) : isAuthenticated ? (
-                    <>
+                    <div className="space-y-1">
                       <NavMobileLink
                         to="/profile"
                         onDone={() => setIsMobileMenuOpen(false)}
@@ -1056,9 +1229,9 @@ export default function NavBar() {
                       >
                         {isLoggingOut ? "Logging out…" : "Logout"}
                       </button>
-                    </>
+                    </div>
                   ) : (
-                    <>
+                    <div className="space-y-1">
                       <NavMobileLink
                         to="/login"
                         onDone={() => setIsMobileMenuOpen(false)}
@@ -1071,20 +1244,21 @@ export default function NavBar() {
                       >
                         Register
                       </NavMobileLink>
-                    </>
+                    </div>
                   )}
                 </div>
               </div>
             </div>
           </div>
         )}
+
       </header>
 
       {/* ✅ Floating WhatsApp Button (via portal, outside GSAP world) */}
       <WhatsAppFab href={waHref} />
 
       {/* ✅ Floating Ask AI Button (via portal, outside GSAP world) */}
-      <AIFab onClick={handleOpenAI} />
+      {/* <AIFab onClick={handleOpenAI} /> */}
     </>
   );
 }
@@ -1133,6 +1307,15 @@ function WhatsAppFab({ href }) {
 
 const WhatsAppWrapper = styled.div`
   pointer-events: auto;
+
+  /* 📱 Mobile-only position tweak */
+  @media (max-width: 768px) {
+    bottom: 5.0rem !important;  /* higher from bottom */
+    right: 1.60rem !important;  /* slightly more to the left */
+  }
+     html.hide-wa-fab & {
+    display: none;
+  }
 
   .Btn {
     display: flex;
@@ -1222,117 +1405,122 @@ const WhatsAppWrapper = styled.div`
   }
 `;
 
+
 /* =================== Ask AI FAB (mirrors WhatsApp behavior) =================== */
-function AIFab({ onClick, label = "Ask AI" }) {
-  if (typeof document === "undefined") return null;
+// function AIFab({ onClick, label = "Ask AI" }) {
+//   if (typeof document === "undefined") return null;
 
-  return createPortal(
-    <AIFabWrapper className="fixed left-4 bottom-4 md:left-6 md:bottom-6 z-[70]">
-      <button
-        type="button"
-        onClick={onClick}
-        aria-label={label}
-        title={label}
-        className="Btn"
-      >
-        <div className="sign">
-          <svg viewBox="0 0 24 24" className="aiSvg" aria-hidden="true">
-            <g fill="currentColor">
-              <path d="M19 2a1 1 0 0 1 .9.56l.35 1.03 1.03.35a1 1 0 0 1 0 1.89l-1.03.35-.35 1.03a1 1 0 0 1-1.89 0l-.35-1.03-1.03-.35a1 1 0 0 1 0-1.89l1.03-.35.35-1.03A1 1 0 0 1 19 2Z" />
-              <path d="M9.107 5.448c.598-1.75 3.016-1.803 3.725-.159l.867 2.52a4 4 0 0 0 2.493 2.492l2.52.867c1.75.598 1.803 3.016.16 3.725l-2.52.867a4 4 0 0 0-2.492 2.493l-.867 2.52c-.598 1.75-3.016 1.803-3.724.16l-.868-2.52A4 4 0 0 0 5.748 16.3l-2.52-.868c-1.75-.598-1.803-3.016-.159-3.724l2.52-.868a4 4 0 0 0 2.493-2.492z" />
-            </g>
-          </svg>
-        </div>
-        <div className="text">{label}</div>
-      </button>
-    </AIFabWrapper>,
-    document.body
-  );
-}
+//   return createPortal(
+//     <AIFabWrapper className="fixed left-4 bottom-4 md:left-6 md:bottom-6 z-[70]">
+//       <button
+//         type="button"
+//         onClick={onClick}
+//         aria-label={label}
+//         title={label}
+//         className="Btn"
+//       >
+//         <div className="sign">
+//           <svg viewBox="0 0 24 24" className="aiSvg" aria-hidden="true">
+//             <g fill="currentColor">
+//               <path d="M19 2a1 1 0 0 1 .9.56l.35 1.03 1.03.35a1 1 0 0 1 0 1.89l-1.03.35-.35 1.03a1 1 0 0 1-1.89 0l-.35-1.03-1.03-.35a1 1 0 0 1 0-1.89l1.03-.35.35-1.03A1 1 0 0 1 19 2Z" />
+//               <path d="M9.107 5.448c.598-1.75 3.016-1.803 3.725-.159l.867 2.52a4 4 0 0 0 2.493 2.492l2.52.867c1.75.598 1.803 3.016.16 3.725l-2.52.867a4 4 0 0 0-2.492 2.493l-.867 2.52c-.598 1.75-3.016 1.803-3.724.16l-.868-2.52A4 4 0 0 0 5.748 16.3l-2.52-.868c-1.75-.598-1.803-3.016-.159-3.724l2.52-.868a4 4 0 0 0 2.493-2.492z" />
+//             </g>
+//           </svg>
+//         </div>
+//         <div className="text">{label}</div>
+//       </button>
+//     </AIFabWrapper>,
+//     document.body
+//   );
+// }
 
-const AIFabWrapper = styled.div`
-  pointer-events: auto;
+// const AIFabWrapper = styled.div`
+//   pointer-events: auto;
 
-  .Btn {
-    display: flex;
-    align-items: center;
-    justify-content: flex-start;
-    width: 45px;
-    height: 45px;
-    border: none;
-    border-radius: 50%;
-    cursor: pointer;
-    position: relative;
-    overflow: hidden;
-    transition-duration: 0.3s;
-    box-shadow: 2px 2px 10px rgba(0,0,0,0.199);
-    background: #111;
-    color: #fff;
-  }
+//   @media (max-width: 768px) {
+//     bottom: 5rem !important;
+//   }
 
-  .sign {
-    width: 100%;
-    transition-duration: 0.3s;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
+//   .Btn {
+//     display: flex;
+//     align-items: center;
+//     justify-content: flex-start;
+//     width: 45px;
+//     height: 45px;
+//     border: none;
+//     border-radius: 50%;
+//     cursor: pointer;
+//     position: relative;
+//     overflow: hidden;
+//     transition-duration: 0.3s;
+//     box-shadow: 2px 2px 10px rgba(0, 0, 0, 0.199);
+//     background-color: #00d757;
+//     text-decoration: none;
+//   }
 
-  .aiSvg {
-    width: 25px;
-    height: 25px;
-  }
+//   .sign {
+//     width: 100%;
+//     transition-duration: 0.3s;
+//     display: flex;
+//     align-items: center;
+//     justify-content: center;
+//   }
 
-  .text {
-    position: absolute;
-    right: 0%;
-    width: 0%;
-    opacity: 0;
-    color: white;
-    font-size: 1.05em;
-    font-weight: 600;
-    transition-duration: 0.3s;
-    letter-spacing: 0.2px;
-    white-space: nowrap;
-  }
+//   .aiSvg {
+//     width: 25px;
+//     height: 25px;
+//   }
 
-  .Btn:hover {
-    width: 150px;
-    border-radius: 40px;
-    transition-duration: 0.3s;
-  }
-  .Btn:hover .sign {
-    width: 30%;
-    transition-duration: 0.3s;
-    padding-left: 10px;
-  }
-  .Btn:hover .text {
-    opacity: 1;
-    width: 70%;
-    transition-duration: 0.3s;
-    padding-right: 10px;
-  }
+//   .text {
+//     position: absolute;
+//     right: 0%;
+//     width: 0%;
+//     opacity: 0;
+//     color: white;
+//     font-size: 1.05em;
+//     font-weight: 600;
+//     transition-duration: 0.3s;
+//     letter-spacing: 0.2px;
+//     white-space: nowrap;
+//   }
 
-  .Btn:active {
-    transform: translate(2px, 2px);
-  }
+//   .Btn:hover {
+//     width: 150px;
+//     border-radius: 40px;
+//     transition-duration: 0.3s;
+//   }
+//   .Btn:hover .sign {
+//     width: 30%;
+//     transition-duration: 0.3s;
+//     padding-left: 10px;
+//   }
+//   .Btn:hover .text {
+//     opacity: 1;
+//     width: 70%;
+//     transition-duration: 0.3s;
+//     padding-right: 10px;
+//   }
 
-  @media (hover: none) and (pointer: coarse) {
-    .Btn:focus,
-    .Btn:active {
-      width: 150px;
-      border-radius: 40px;
-    }
-    .Btn:focus .sign,
-    .Btn:active .sign {
-      width: 30%;
-      padding-left: 10px;
-    }
-    .Btn:focus .text,
-    .Btn:active .text {
-      opacity: 1;
-      width: 70%;
-      padding-right: 10px;
-    }
-  }
-`;
+//   .Btn:active {
+//     transform: translate(2px, 2px);
+//   }
+
+//   @media (hover: none) and (pointer: coarse) {
+//     .Btn:focus,
+//     .Btn:active {
+//       width: 150px;
+//       border-radius: 40px;
+//     }
+//     .Btn:focus .sign,
+//     .Btn:active .sign {
+//       width: 30%;
+//       padding-left: 10px;
+//     }
+//     .Btn:focus .text,
+//     .Btn:active .text {
+//       opacity: 1;
+//       width: 70%;
+//       padding-right: 10px;
+//     }
+//   }
+// `;

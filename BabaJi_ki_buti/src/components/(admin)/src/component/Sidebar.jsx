@@ -12,7 +12,7 @@ const navItems = [
   { title: 'Subscriptions', url: '/admin/subscriptions' },
   { title: 'Referrals & Loyalty', url: '/admin/referralloyalty' },
   // { title: 'Bundles & Recommendations', url: '/admin/bundles' },
-  { title: 'Reviews ', url: '/admin/reviews' },
+  // { title: 'Reviews ', url: '/admin/reviews' },
   // { title: 'B2B', url: '/admin/b2b' },
   // { title: 'Campaigns & Engagement', url: '/admin/campaigns' },
   { title: 'Campaigns Announcement', url: '/admin/campaigns/announcements' },

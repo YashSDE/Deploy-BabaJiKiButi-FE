@@ -1,7 +1,6 @@
-// src/page/products/ShopNow.jsx
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { getAllProducts } from "../../auth/product/products";
+import { Link, useNavigate, useLocation } from "react-router-dom";
+import { getAllProducts, getProductsByCategoryId } from "../../auth/product/products";
 import { InfiniteNewsTicker } from "../../sections/HeroSection";
 import {
   Star,
@@ -12,12 +11,14 @@ import {
   X,
   RefreshCcw,
   BadgePercent,
-  Search,
+  Search as SearchIcon,
   Heart,
   Sparkles,
   Flame,
-  Tag,
-  ChevronDown, ChevronUp 
+  BadgeCheck,
+  TrendingUp,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 
 import toast from "react-hot-toast";
@@ -31,7 +32,7 @@ gsap.registerPlugin(ScrollTrigger);
 
 // ⚡ Framer Motion
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
-import Loader from "../ui/Loader";
+
 
 // CART (backend only)
 import { cartApi } from "../../auth/cart/cartApi";
@@ -50,6 +51,22 @@ const PLACEHOLDER =
 const clamp = (n, min, max) => Math.min(Math.max(n, min), max);
 
 const norm = (s) => (s ?? "")?.toString()?.trim()?.toLowerCase();
+const upper = (s) => (s ?? "")?.toString()?.trim()?.toUpperCase();
+
+// Get all category names from ProductDto.categories (Set<CategoryDto>)
+const categoryNamesOf = (p) => {
+  const set = new Set();
+  // existing loose fields if present
+  const loose = p?.category || p?.categoryName || p?.categoryEn || p?.type;
+  if (loose) set.add(String(loose));
+  // Set<CategoryDto>
+  const cats = Array.isArray(p?.categories) ? p?.categories : [...(p?.categories ?? [])];
+  cats.forEach((c) => {
+    const n = c?.categoryName ?? c?.name;
+    if (n) set.add(String(n));
+  });
+  return Array.from(set);
+};
 
 const getRating = (p) => {
   if (!p) return 0;
@@ -69,21 +86,37 @@ const getReviewCount = (p) => {
 };
 
 const isNew = (p) => {
-  const dt = p?.createdAt ? new Date(p.createdAt) : null;
-  if (!dt || Number.isNaN(+dt)) return false;
-  const days = (Date.now() - dt.getTime()) / (1000 * 60 * 60 * 24);
-  return days <= 30; // new within 30 days
-};
-
-const isTrending = (p) => {
-  const tags = new Set(
+  const tagSetU = new Set(
     [
       ...(p?.tags || []),
       ...(p?.tagsEn || []),
       ...(p?.tagsHi || []),
-    ].map(norm)
+    ].map(upper)
   );
-  return Boolean(p?.trending || p?.isTrending || tags.has("trending"));
+  if (tagSetU.has("NEW")) return true;
+
+  const dt = p?.createdAt ? new Date(p.createdAt) : null;
+  if (!dt || Number.isNaN(+dt)) return false;
+  const days = (Date.now() - dt.getTime()) / (1000 * 60 * 60 * 24);
+  return days <= 30;
+};
+
+const tagFlags = (p) => {
+  const tagSetU = new Set(
+    [
+      ...(p?.tags || []),
+      ...(p?.tagsEn || []),
+      ...(p?.tagsHi || []),
+    ].map(upper)
+  );
+  return {
+    bestseller:
+      tagSetU.has("BESTSELLER") || Boolean(p?.bestseller || p?.isBestseller),
+    trending:
+      tagSetU.has("TRENDING") || Boolean(p?.trending || p?.isTrending),
+    hot: tagSetU.has("HOT_ITEM") || Boolean(p?.hot || p?.isHot),
+    isNew: isNew(p),
+  };
 };
 
 /* -------------------------- motion variants -------------------------- */
@@ -129,15 +162,20 @@ export default function ShopNow() {
   const [selectedTags, setSelectedTags] = useState([]);
   const [selectedCategories, setSelectedCategories] = useState([]);
   const [inStockOnly, setInStockOnly] = useState(false);
-  const [ratingAtLeast, setRatingAtLeast] = useState(0);
   const [sort, setSort] = useState("relevance");
+
+  // 🔽 Autocomplete local state
+  const [searchFocused, setSearchFocused] = useState(false);
+  const searchBoxRef = useRef(null);
+  const inputRef = useRef(null);
 
   const headerRef = useRef(null);
   const gridRef = useRef(null);
   const prefersReducedMotion = useReducedMotion();
   const dropdownRef = useRef(null);
   const [isOpen, setIsOpen] = useState(false);
-  const [selected, setSelected] = useState("price_low");
+  const [selected, setSelected] = useState("relevance");
+
   const options = [
     { value: "relevance", label: "Relevance" },
     { value: "newest", label: "Newest" },
@@ -148,37 +186,72 @@ export default function ShopNow() {
 
   const selectedLabel = options.find((o) => o.value === selected)?.label;
 
+  const location = useLocation();
+
+  // Read params and fetch (all or by categoryId) when the URL changes
   useEffect(() => {
-    let mounted = true;
-    const MIN_LOADER_MS = 700;
+    let alive = true;
+    const params = new URLSearchParams(location.search);
+    const categoryId = params.get("categoryId"); // server-side fetch
+    const MIN_LOADER_MS = 500;
     const start = Date.now();
+
+    setLoading(true);
+    setError("");
 
     (async () => {
       try {
-        const data = await getAllProducts();
-        if (mounted) setProducts(Array.isArray(data) ? data : []);
-      } catch {
-        if (mounted) setError("Could not load products. Please try again.");
+        if (categoryId) {
+          // server-side: fetch only that category
+          const { items } = await getProductsByCategoryId(categoryId, { page: 0, size: 100 });
+          if (alive) setProducts(Array.isArray(items) ? items : []);
+        } else {
+          // client-side: fetch all
+          const data = await getAllProducts();
+          if (alive) setProducts(Array.isArray(data) ? data : []);
+        }
+      } catch (e) {
+        if (alive) {
+          setProducts([]);
+          setError("Could not load products. Please try again.");
+        }
       } finally {
         const elapsed = Date.now() - start;
         const delay = Math.max(0, MIN_LOADER_MS - elapsed);
-        const timer = setTimeout(() => {
-          if (mounted) setLoading(false);
+        const t = setTimeout(() => {
+          if (alive) setLoading(false);
         }, delay);
-        return () => clearTimeout(timer);
+        // cleanup the timeout
+        if (!alive) clearTimeout(t);
       }
     })();
 
     return () => {
-      mounted = false;
+      alive = false;
     };
-  }, []);
+  }, [location.search]);
 
   // ✅ Warm wishlist cache for instant heart state
   useEffect(() => {
     if (!isAuthenticated || !userId) return;
-    wishlistApi.get(userId).catch(() => {});
+    wishlistApi.get(userId).catch(() => { });
   }, [isAuthenticated, userId]);
+
+  useEffect(() => {
+    function onDocClick(e) {
+      if (!dropdownRef.current) return;
+      if (!dropdownRef.current.contains(e.target)) setIsOpen(false);
+    }
+    function onKey(e) {
+      if (e.key === "Escape") setIsOpen(false);
+    }
+    document.addEventListener("click", onDocClick);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("click", onDocClick);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, []);
 
   // header animation
   useEffect(() => {
@@ -225,10 +298,7 @@ export default function ShopNow() {
 
   const categoryOptions = useMemo(() => {
     const set = new Set();
-    products.forEach((p) => {
-      const cat = p?.category || p?.categoryName || p?.categoryEn || p?.type;
-      if (cat) set.add(cat.toString());
-    });
+    products.forEach((p) => categoryNamesOf(p).forEach((n) => set.add(n)));
     return Array.from(set);
   }, [products]);
 
@@ -249,7 +319,18 @@ export default function ShopNow() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [priceStats]);
 
-  // ✅ Whenever filters/search change, go back to page 1
+  // ✅ Pick up ?category=Name from URL and apply filter
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const categoryName = params.get("category");
+    if (categoryName) {
+      setSelectedCategories([categoryName]);
+      setQuery("");
+      setPage(1);
+    }
+  }, [location.search]);
+
+  // keep pagination sane on filter changes
   useEffect(() => {
     setPage(1);
   }, [
@@ -257,41 +338,35 @@ export default function ShopNow() {
     selectedCategories,
     selectedTags,
     inStockOnly,
-    ratingAtLeast,
     minPrice,
     maxPrice,
     sort,
   ]);
-  useEffect(() => {
-  function onDocClick(e) {
-    if (!dropdownRef.current) return;
-    if (!dropdownRef.current.contains(e.target)) setIsOpen(false);
-  }
-  function onKey(e) {
-    if (e.key === "Escape") setIsOpen(false);
-  }
-  document.addEventListener("click", onDocClick);
-  document.addEventListener("keydown", onKey);
-  return () => {
-    document.removeEventListener("click", onDocClick);
-    document.removeEventListener("keydown", onKey);
-  };
-}, []);
 
+  // 🔎 Smarter search: also matches category + description fields
   const filtered = useMemo(() => {
     let list = [...products];
 
     const q = norm(query);
     if (q)
       list = list.filter((p) => {
+        const cat = categoryNamesOf(p).join(" ");
+        const desc =
+          p?.description ||
+          p?.shortDescription ||
+          p?.longDescription ||
+          p?.details ||
+          "";
         const hay = [
           p.productName,
           p.name,
           p.title,
+          cat,
           ...(p?.tags || []),
           ...(p?.tagsEn || []),
           ...(p?.tagsHi || []),
           p?.benefits?.join?.(" ") || "",
+          desc,
         ]
           .filter(Boolean)
           .map(norm)
@@ -303,10 +378,8 @@ export default function ShopNow() {
     if (selectedCategories.length > 0) {
       const chosen = new Set(selectedCategories.map(norm));
       list = list.filter((p) => {
-        const cat = norm(
-          p?.category || p?.categoryName || p?.categoryEn || p?.type
-        );
-        return chosen.has(cat);
+        const names = categoryNamesOf(p).map(norm);
+        return names.some((n) => chosen.has(n));
       });
     }
 
@@ -327,7 +400,6 @@ export default function ShopNow() {
     }
 
     if (inStockOnly) list = list.filter((p) => Number(p?.stock ?? 0) > 0);
-    if (ratingAtLeast > 0) list = list.filter((p) => getRating(p) >= ratingAtLeast);
 
     list = list.filter((p) => {
       const price = Number(p?.sellingPrice || p?.price || 0);
@@ -350,8 +422,7 @@ export default function ShopNow() {
     else if (sort === "reviews") list.sort((a, b) => getRating(b) - getRating(a));
     else if (sort === "newest")
       list.sort(
-        (a, b) =>
-          new Date(b?.createdAt || 0) - new Date(a?.createdAt || 0)
+        (a, b) => new Date(b?.createdAt || 0) - new Date(a?.createdAt || 0)
       );
 
     return list;
@@ -359,7 +430,6 @@ export default function ShopNow() {
     products,
     query,
     inStockOnly,
-    ratingAtLeast,
     minPrice,
     maxPrice,
     sort,
@@ -367,13 +437,67 @@ export default function ShopNow() {
     selectedTags,
   ]);
 
+  // ✨ Autocomplete: build suggestions from names, categories, tags
+  const suggestions = useMemo(() => {
+    const q = norm(query);
+    if (!q) return [];
+
+    const names = new Set();
+    const cats = new Set(categoryOptions);
+    const tags = new Set(tagOptions);
+
+    products.forEach((p) => {
+      const n = p?.productName || p?.name || p?.title;
+      if (n) names.add(n.toString());
+    });
+
+    const all = [
+      ...Array.from(names).map((v) => ({ type: "Product", value: v })),
+      ...Array.from(cats).map((v) => ({ type: "Category", value: v })),
+      ...Array.from(tags).map((v) => ({ type: "Tag", value: v })),
+    ];
+
+    const matched = all.filter((s) => norm(s.value).includes(q));
+
+    const scored = matched
+      .map((s) => {
+        const v = norm(s.value);
+        let score = 0;
+        if (v === q) score += 100;
+        if (v.startsWith(q)) score += 20;
+        if (s.type === "Product") score += 10;
+        if (s.type === "Category") score += 5;
+        return { ...s, score };
+      })
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 12);
+
+    const seen = new Set();
+    return scored.filter((s) => {
+      if (seen.has(s.value)) return false;
+      seen.add(s.value);
+      return true;
+    });
+  }, [query, products, categoryOptions, tagOptions]);
+
   const perPage = 12;
   const totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
   const safePage = clamp(page, 1, totalPages);
   const visible = filtered.slice((safePage - 1) * perPage, safePage * perPage);
 
+  // close autocomplete when clicking outside
+  useEffect(() => {
+    const onClick = (e) => {
+      if (!searchBoxRef.current) return;
+      if (!searchBoxRef.current.contains(e.target)) {
+        setSearchFocused(false);
+      }
+    };
+    document.addEventListener("mousedown", onClick);
+    return () => document.removeEventListener("mousedown", onClick);
+  }, []);
+
   /* ------------------------------ render ------------------------------ */
-  if (loading) return <Loader />;
 
   if (error)
     return (
@@ -392,105 +516,149 @@ export default function ShopNow() {
 
   return (
     <div className="bg-[#fffdfa] min-h-screen text-neutral-900">
-    
 
       {/* Header */}
       <section
         ref={headerRef}
-        className="relative pt-16 sm:pt-20 pb-10 overflow-visible text-center sm:text-right"
+        className="relative pt-18 sm:pt-22 pb-0 overflow-visible text-center sm:text-right"
         style={{
-          backgroundImage: `url('/images/shopbg.jpg')`,
+          backgroundImage: `url('/images/shop-hero1.png')`,
           backgroundSize: "cover",
           backgroundPosition: "center",
           backgroundRepeat: "no-repeat",
         }}
       >
-        <div className="absolute inset-0 bg-gradient-to-b from-transparent to-[#f5d5b3]/40 -z-10 " />
+        <div className="absolute inset-0 bg-black/50 sm:bg-black/55 -z-10" />
 
-        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 md:px-8 pt-2">
+        <div className="relative max-w-7xl mx-auto py-5 px-4 sm:px-6 md:px-8">
           <h1
             data-stagger
-            className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-amber-200 tracking-tight drop-shadow"
+            className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-yellow-300 tracking-tight drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)]"
           >
             Shop Ayurvedic Products
           </h1>
           <p
             data-stagger
-            className="mt-3 text-[#4a2e16] font-semibold text-base sm:text-lg md:text-xl"
+            className="mt-2 text-amber-200/95 font-semibold text-base sm:text-lg md:text-xl drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)]"
           >
-            Curated range inspired by ancient wisdom, crafted for modern
-            wellness.
+            Curated range inspired by ancient wisdom, crafted for modern wellness.
           </p>
 
+          {/* Search with Autocomplete */}
           <motion.div
             data-stagger
             whileHover={!prefersReducedMotion ? hoverScale : undefined}
             whileTap={!prefersReducedMotion ? tapScale : undefined}
-            className="mt-6 sm:mt-8 flex flex-wrap justify-center sm:justify-end gap-3"
+            className="mt-4 sm:mt-8 flex flex-wrap justify-center sm:justify-end gap-3"
           >
-            <div className="relative w-full sm:w-2/3 md:w-1/2">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 w-5 h-5" />
+            <div
+              ref={searchBoxRef}
+              className="relative w-full sm:w-2/3 md:w-1/2"
+            >
+              <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 text-amber-200/90 w-5 h-5" />
               <input
+                ref={inputRef}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search by name, tag, benefit..."
-                className="w-full pl-10 pr-3 py-2 sm:py-2.5 rounded-xl border border-amber-200 bg-white/80 focus:outline-none focus:ring-2 focus:ring-amber-400 text-sm sm:text-base"
+                onFocus={() => setSearchFocused(true)}
+                placeholder="Search by name, category, tag, benefit, description..."
+                className="w-full pl-10 pr-3 py-2 sm:py-2.5 rounded-xl border border-amber-300/60 bg-white/85 focus:outline-none focus:ring-2 focus:ring-amber-400 text-sm sm:text-base"
               />
+
+              {/* Autocomplete dropdown */}
+              <AnimatePresence>
+                {searchFocused && query && suggestions.length > 0 && (
+                  <motion.div
+                    initial={{ opacity: 0, y: -4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    className="absolute z-20 mt-2 w-full bg-white border border-amber-200/60 rounded-xl shadow-lg overflow-hidden"
+                  >
+                    <ul className="max-h-72 overflow-auto py-1">
+                      {suggestions.map((s, idx) => (
+                        <li key={`${s.type}-${s.value}-${idx}`}>
+                          <button
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => {
+                              // If user picks a category from suggestions, apply as category filter
+                              if (s.type === "Category") {
+                                setSelectedCategories([s.value]);
+                                setQuery("");
+                                const url = new URL(window.location.href);
+                                url.searchParams.set("category", s.value);
+                                window.history.replaceState({}, "", url.toString());
+                              } else {
+                                setQuery(s.value);
+                              }
+                              setSearchFocused(false);
+                              inputRef.current?.blur();
+                            }}
+                            className="w-full px-3 py-2 text-left text-sm hover:bg-amber-50 flex items-center gap-2"
+                          >
+                            <span className="inline-flex items-center justify-center text-[11px] px-1.5 py-0.5 rounded-full border border-amber-300/70 bg-amber-100/60 text-amber-900">
+                              {s.type}
+                            </span>
+                            <span className="truncate">{s.value}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
           </motion.div>
 
-        <div className="mt-4 flex items-center gap-3 justify-center sm:justify-end">
-  <label className="text-xs sm:text-sm font-medium text-slate-100 tracking-wide">
-    Sort:
-  </label>
+          <div className="mt-4 flex items-center gap-3 justify-center sm:justify-end">
+            <label className="text-xs sm:text-sm font-medium text-slate-100 tracking-wide">
+              Sort:
+            </label>
 
-  <div ref={dropdownRef} className="relative w-44 sm:w-52 overflow-visible">
-    <button
-      onClick={() => setIsOpen((v) => !v)}
-      className={`w-full flex justify-between items-center rounded-xl border border-amber-400
+            <div ref={dropdownRef} className="relative w-44 sm:w-52 overflow-visible">
+              <button
+                onClick={() => setIsOpen((v) => !v)}
+                className={`w-full flex justify-between items-center rounded-xl border border-amber-400
         bg-gradient-to-r from-amber-50 to-orange-100 px-4 py-2 text-gray-800 text-sm font-semibold
         shadow-[0_2px_6px_rgba(0,0,0,0.1)] transition-all duration-300
         hover:from-orange-100 hover:to-amber-50 focus:ring-2 focus:ring-amber-500 focus:border-amber-500
         ${isOpen ? "ring-2 ring-amber-400" : ""}`}
-      aria-haspopup="listbox"
-      aria-expanded={isOpen}
-    >
-      <span>{selectedLabel}</span>
-      {isOpen ? <ChevronUp className="text-amber-700 w-4 h-4" /> : <ChevronDown className="text-amber-700 w-4 h-4" />}
-    </button>
+                aria-haspopup="listbox"
+                aria-expanded={isOpen}
+              >
+                <span>{selectedLabel}</span>
+                {isOpen ? <ChevronUp className="text-amber-700 w-4 h-4" /> : <ChevronDown className="text-amber-700 w-4 h-4" />}
+              </button>
 
-    {isOpen && (
-      <ul
-        role="listbox"
-        className="absolute left-0 right-0 top-full z-[9999] mt-2 max-h-64 overflow-auto
+              {isOpen && (
+                <ul
+                  role="listbox"
+                  className="absolute left-0 right-0 top-full z-[9999] mt-2 max-h-64 overflow-auto
                    rounded-xl border border-amber-300 bg-gradient-to-br from-amber-50 to-orange-100
                    shadow-xl p-1 animate-fadeIn"
-      >
-        {options.map((option) => (
-          <li
-            key={option.value}
-            role="option"
-            aria-selected={selected === option.value}
-            onClick={() => {
-              setSelected(option.value);
-              setSort(option.value);      // <-- keep your filtering in sync
-              setIsOpen(false);
-            }}
-            className={`block w-full px-3 py-2 text-left text-sm text-gray-800 rounded-lg cursor-pointer
+                >
+                  {options.map((option) => (
+                    <li
+                      key={option.value}
+                      role="option"
+                      aria-selected={selected === option.value}
+                      onClick={() => {
+                        setSelected(option.value);
+                        setSort(option.value);      // <-- keep your filtering in sync
+                        setIsOpen(false);
+                      }}
+                      className={`block w-full px-3 py-2 text-left text-sm text-gray-800 rounded-lg cursor-pointer
                         hover:bg-amber-200 transition-colors
                         ${selected === option.value ? "bg-amber-300/50 font-semibold" : ""}`}
-          >
-            {option.label}
-          </li>
-        ))}
-      </ul>
-    )}
-  </div>
-</div>
-
-
-
-          <p className="mt-3 text-xs sm:text-sm text-slate-100">
+                    >
+                      {option.label}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+          <p className="mt-3 text-xs sm:text-sm text-amber-100/95">
             Showing <span className="font-semibold">{visible.length}</span> of{" "}
             {filtered.length} results
           </p>
@@ -506,14 +674,24 @@ export default function ShopNow() {
               <FiltersPanel
                 categoryOptions={categoryOptions}
                 selectedCategories={selectedCategories}
-                setSelectedCategories={setSelectedCategories}
+                setSelectedCategories={(next) => {
+                  // sync URL with selected categories (taking first one for URL)
+                  if (Array.isArray(next) && next.length > 0) {
+                    const url = new URL(window.location.href);
+                    url.searchParams.set("category", next[0]);
+                    window.history.replaceState({}, "", url.toString());
+                  } else {
+                    const url = new URL(window.location.href);
+                    url.searchParams.delete("category");
+                    window.history.replaceState({}, "", url.toString());
+                  }
+                  return setSelectedCategories(next);
+                }}
                 priceStats={priceStats}
                 minPrice={minPrice}
                 setMinPrice={setMinPrice}
                 maxPrice={maxPrice}
                 setMaxPrice={setMaxPrice}
-                ratingAtLeast={ratingAtLeast}
-                setRatingAtLeast={setRatingAtLeast}
                 inStockOnly={inStockOnly}
                 setInStockOnly={setInStockOnly}
                 tagOptions={tagOptions}
@@ -524,10 +702,12 @@ export default function ShopNow() {
                   setSelectedCategories([]);
                   setSelectedTags([]);
                   setInStockOnly(false);
-                  setRatingAtLeast(0);
                   setMinPrice(priceStats.min);
                   setMaxPrice(priceStats.max);
                   setSort("relevance");
+                  const url = new URL(window.location.href);
+                  url.searchParams.delete("category");
+                  window.history.replaceState({}, "", url.toString());
                 }}
               />
             </div>
@@ -536,7 +716,7 @@ export default function ShopNow() {
           {/* Products */}
           <div className="md:col-span-3">
             {/* Mobile Filters */}
-            <div className="flex justify-between items-center mb-4 md:hidden">
+            <div className="flex justify-between items-center mb-8 mt-2 md:hidden">
               <motion.button
                 whileTap={!prefersReducedMotion ? tapScale : undefined}
                 onClick={() => setShowFilters(true)}
@@ -587,14 +767,23 @@ export default function ShopNow() {
                       <FiltersPanel
                         categoryOptions={categoryOptions}
                         selectedCategories={selectedCategories}
-                        setSelectedCategories={setSelectedCategories}
+                        setSelectedCategories={(next) => {
+                          if (Array.isArray(next) && next.length > 0) {
+                            const url = new URL(window.location.href);
+                            url.searchParams.set("category", next[0]);
+                            window.history.replaceState({}, "", url.toString());
+                          } else {
+                            const url = new URL(window.location.href);
+                            url.searchParams.delete("category");
+                            window.history.replaceState({}, "", url.toString());
+                          }
+                          return setSelectedCategories(next);
+                        }}
                         priceStats={priceStats}
                         minPrice={minPrice}
                         setMinPrice={setMinPrice}
                         maxPrice={maxPrice}
                         setMaxPrice={setMaxPrice}
-                        ratingAtLeast={ratingAtLeast}
-                        setRatingAtLeast={setRatingAtLeast}
                         inStockOnly={inStockOnly}
                         setInStockOnly={setInStockOnly}
                         tagOptions={tagOptions}
@@ -605,10 +794,12 @@ export default function ShopNow() {
                           setSelectedCategories([]);
                           setSelectedTags([]);
                           setInStockOnly(false);
-                          setRatingAtLeast(0);
                           setMinPrice(priceStats.min);
                           setMaxPrice(priceStats.max);
                           setSort("relevance");
+                          const url = new URL(window.location.href);
+                          url.searchParams.delete("category");
+                          window.history.replaceState({}, "", url.toString());
                         }}
                       />
                     </div>
@@ -617,9 +808,10 @@ export default function ShopNow() {
               )}
             </AnimatePresence>
 
+            {/* ✅ Mobile grid now shows 2 products per row */}
             <div
               ref={gridRef}
-              className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-3 gap-x-5 sm:gap-x-7 gap-y-10 sm:gap-y-12 pt-8"
+              className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 gap-x-5 sm:gap-x-7 gap-y-10 sm:gap-y-12 pt-8"
             >
               {visible.map((p) => (
                 <ProductCard
@@ -649,11 +841,10 @@ export default function ShopNow() {
                       whileTap={!prefersReducedMotion ? tapScale : undefined}
                       key={num}
                       onClick={() => setPage(num)}
-                      className={`h-9 w-9 rounded-full border flex items-center justify-center text-sm ${
-                        active
+                      className={`h-9 w-9 rounded-full border flex items-center justify-center text-sm ${active
                           ? "bg-neutral-900 text-white border-neutral-900 shadow"
                           : "border-gray-300 hover:bg-gray-100"
-                      }`}
+                        }`}
                     >
                       {num}
                     </motion.button>
@@ -701,6 +892,7 @@ function Badge({ icon: Icon, children, color = "bg-black/80 text-white" }) {
 }
 
 /** Product Card with Quantity + fixed flows (Add to Cart / Buy Now) */
+/** Product Card with mobile-friendly ecommerce layout */
 function ProductCard({ product: p, userId }) {
   const navigate = useNavigate();
   const imgSrc = p?.productImg || p?.image || p?.image1 || PLACEHOLDER;
@@ -720,13 +912,13 @@ function ProductCard({ product: p, userId }) {
 
   const productId = p?.id ?? p?.productId;
 
-  // ⬇️ Quantity state (like Product page)
+  // quantity / stock
   const stock = Math.max(0, Number(p?.stock ?? 0));
   const MAX_QTY = stock > 0 ? Math.min(stock, 10) : 10;
   const [qty, setQty] = useState(1);
   const clampQty = (n) => clamp(n, 1, MAX_QTY);
 
-  // Initialize wishlist state from backend (async-safe)
+  // init wishlist
   useEffect(() => {
     let mounted = true;
     (async () => {
@@ -772,7 +964,6 @@ function ProductCard({ product: p, userId }) {
     }
   };
 
-  // ✅ Fixed Buy Now flow (like Product page)
   const handleBuyNow = async () => {
     if (!productId) return;
     const addressUrl = "/address?buynow=1";
@@ -789,7 +980,7 @@ function ProductCard({ product: p, userId }) {
       return;
     }
     try {
-      await cartApi.addItem(userId, productId, qty); // ensure item in server cart with selected qty
+      await cartApi.addItem(userId, productId, qty);
       window.dispatchEvent(new CustomEvent("cart:changed"));
       navigate(addressUrl);
     } catch (e) {
@@ -803,118 +994,159 @@ function ProductCard({ product: p, userId }) {
     e.stopPropagation();
     if (!productId) return;
     if (!userId) {
-           navigate("/login", { state: { from: `/shop` } });
-      window.scrollTo({ top: 0, behavior: 'instant' });
+      navigate("/login", { state: { from: `/shop` } });
       return;
     }
     try {
-      // optimistic
       setWish((v) => !v);
       const res = await wishlistApi.toggle(userId, productId);
-      setWish(!!res.added); // finalize
+      setWish(!!res.added);
     } catch (err) {
       console.error(err);
-      // revert on error
       setWish((v) => !v);
       alert(err?.message || "Couldn't update wishlist.");
     }
   };
 
+  const flags = tagFlags(p);
+  const topBadges = [
+    flags.bestseller && {
+      key: "BESTSELLER",
+      label: "Bestseller",
+      Icon: BadgeCheck,
+      color: "bg-emerald-600 text-white",
+    },
+    flags.trending && {
+      key: "TRENDING",
+      label: "Trending",
+      Icon: TrendingUp,
+      color: "bg-rose-600 text-white",
+    },
+    flags.isNew && {
+      key: "NEW",
+      label: "New",
+      Icon: Sparkles,
+      color: "bg-amber-500 text-black",
+    },
+    flags.hot && {
+      key: "HOT_ITEM",
+      label: "Hot Item",
+      Icon: Flame,
+      color: "bg-orange-600 text-white",
+    },
+  ].filter(Boolean);
+
   return (
     <motion.article
-      className="shop-card flex flex-col rounded-2xl bg-white border border-neutral-200 shadow-sm hover:shadow-md transition-shadow"
+      className="shop-card group flex flex-col h-full rounded-2xl bg-white border border-neutral-200 shadow-[0_1px_3px_rgba(15,23,42,0.08)] overflow-hidden"
       whileHover={{ scale: 1.01 }}
       whileTap={{ scale: 0.99 }}
       transition={{ type: "tween", duration: 0.15 }}
     >
-      <div className="relative rounded-t-2xl overflow-hidden p-2">
-        {/* Top-left badges */}
-        <div className="absolute left-3 top-3 z-10 flex gap-1.5 flex-wrap max-w-[80%]">
-          {isTrending(p) && (
-            <Badge icon={Flame} color="bg-rose-600 text-white">
-              Trending
-            </Badge>
-          )}
-          {isNew(p) && (
-            <Badge icon={Sparkles} color="bg-amber-500 text-black">
-              New
-            </Badge>
-          )}
-        </div>
+      {/* IMAGE + BADGES */}
+      <div className="relative bg-[#f7f7f7]">
+        {/* badges left */}
+        {topBadges.length > 0 && (
+          <div className="absolute left-2 top-2 z-10 flex gap-1.5 flex-wrap max-w-[75%]">
+            {topBadges.map((b) => (
+              <Badge
+                key={b.key}
+                icon={b.Icon}
+                color={`${b.color} text-[10px] px-1.5 py-0.5`}
+              >
+                {b.label}
+              </Badge>
+            ))}
+          </div>
+        )}
 
-        {/* Wishlist button */}
+        {/* wishlist */}
         <button
           type="button"
           onClick={handleWishlistClick}
           aria-pressed={wish}
-          className="absolute top-3 right-3 z-10 p-2 rounded-full bg-white/90 border border-neutral-200 hover:bg-white focus:outline-none focus:ring-2 focus:ring-amber-400"
+          className="absolute top-2 right-2 z-10 p-1.5 rounded-full bg-white/95 border border-neutral-200 hover:bg-white focus:outline-none focus:ring-2 focus:ring-amber-400"
           title={wish ? "In your wishlist" : "Add to wishlist"}
         >
           <Heart
-            className={`w-5 h-5 ${
+            className={`w-4 h-4 ${
               wish ? "text-red-500 fill-red-500" : "text-neutral-700"
             }`}
           />
         </button>
 
-        <Link to={`/products/${p?.slug || p?.id}`} className="block">
+        <Link
+          to={`/products/${p?.slug || p?.id}`}
+          className="block"
+          onClick={() => window.scrollTo({ top: 0, behavior: "instant" })}
+        >
           <motion.img
             src={imgSrc}
             alt={title}
             onError={(e) => (e.currentTarget.src = PLACEHOLDER)}
-            className="w-full aspect-[4/3] object-contain pointer-events-auto bg-neutral-50"
-            whileHover={{ scale: 1.02 }}
+            className="w-full aspect-[4/5] object-contain mx-auto p-2 pt-8 sm:p-4 sm:pt-10"
+            whileHover={{ scale: 1.03 }}
             transition={{ type: "tween", duration: 0.2 }}
             loading="lazy"
           />
         </Link>
       </div>
 
-      {/* Card body – order: rating → name → price → qty → buttons → tags */}
-      <div className="px-3 pb-3 pt-1 text-center">
-        <div className="mt-1 flex justify-center items-center gap-1">
-          <Stars value={ratingVal} size={14} />
-          <span className="text-xs text-gray-500">({reviewCount})</span>
+      {/* BODY */}
+      <div className="flex-1 flex flex-col px-2.5 pb-2.5 pt-1.5 sm:px-3.5 sm:pb-4 text-left">
+        {/* Rating chip */}
+        <div className="mt-0.5 flex items-center gap-1">
+          {ratingVal > 0 ? (
+            <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-medium text-emerald-800">
+              <Star className="w-3 h-3 fill-emerald-500 text-emerald-500" />
+              <span>{ratingVal.toFixed(1)}</span>
+              <span className="text-[10px] text-gray-500">({reviewCount})</span>
+            </div>
+          ) : (
+            <span className="text-[11px] text-gray-400">No ratings yet</span>
+          )}
         </div>
 
+        {/* Title */}
         <Link to={`/products/${p?.slug || p?.id}`}>
-          <h3 className="mt-1 text-[15px] md:text-[16px] font-semibold leading-snug line-clamp-2 min-h-[40px]">
+          <h3 className="mt-1 text-[12px] sm:text-[13px] font-semibold leading-snug line-clamp-2 min-h-[32px] sm:min-h-[40px] text-neutral-900">
             {title}
           </h3>
         </Link>
 
-        <div className="mt-2 flex justify-center items-center gap-2">
-          <span className="font-semibold text-sm sm:text-base">
+        {/* Price row */}
+        <div className="mt-1.5 flex items-baseline gap-1.5">
+          <span className="font-semibold text-[13px] sm:text-[14px] text-neutral-900">
             {formatINR(selling)}
           </span>
           {hasDiscount && (
             <>
-              <span className="line-through text-gray-400 text-xs">
+              <span className="line-through text-[11px] text-gray-400">
                 {formatINR(mrp)}
               </span>
-              <span className="text-emerald-600 text-xs font-semibold">
-                Save {savePct}%
+              <span className="text-[11px] font-semibold text-emerald-600">
+                {savePct}% off
               </span>
             </>
           )}
         </div>
 
-        {/* Quantity selector (compact, like Product page) */}
-        <div className="mt-3 flex items-center justify-center gap-3">
-          <div className="inline-flex items-center border border-amber-200 rounded-lg overflow-hidden">
+        {/* Qty + stock row */}
+        <div className="mt-2 flex items-center justify-between gap-2">
+          <div className="inline-flex items-center border border-amber-200 rounded-lg overflow-hidden bg-amber-50/40">
             <button
               type="button"
-              className="px-2 py-1 hover:bg-amber-50 disabled:opacity-40"
+              className="px-2 py-1 text-xs hover:bg-amber-100 disabled:opacity-40"
               onClick={() => setQty((q) => clampQty(q - 1))}
               disabled={qty <= 1}
-              aria-label="decrease"
+              aria-label="decrease quantity"
             >
               −
             </button>
             <input
               type="number"
               inputMode="numeric"
-              className="w-14 text-center outline-none py-1"
+              className="w-9 text-center text-xs bg-transparent outline-none py-1"
               value={qty}
               min={1}
               max={MAX_QTY}
@@ -925,26 +1157,26 @@ function ProductCard({ product: p, userId }) {
             />
             <button
               type="button"
-              className="px-2 py-1 hover:bg-amber-50 disabled:opacity-40"
+              className="px-2 py-1 text-xs hover:bg-amber-100 disabled:opacity-40"
               onClick={() => setQty((q) => clampQty(q + 1))}
               disabled={qty >= MAX_QTY}
-              aria-label="increase"
+              aria-label="increase quantity"
             >
               +
             </button>
           </div>
 
-          <span className="text-[11px] text-gray-500">
+          <span className="text-[10px] text-gray-500 text-right">
             {stock > 0 ? `${stock} in stock` : "Out of stock"}
           </span>
         </div>
 
-        {/* CTA buttons */}
-        <div className="mt-3 grid grid-cols-2 gap-2">
+        {/* CTA buttons – stacked on mobile, side-by-side on bigger screens */}
+        <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
           <button
             onClick={handleBuyNow}
             disabled={stock === 0}
-            className="px-3 py-2 rounded-xl bg-neutral-900 text-white text-xs sm:text-sm font-semibold hover:bg-neutral-800 disabled:opacity-60"
+            className="w-full px-3 py-1.5 rounded-xl bg-neutral-900 text-white text-[11px] sm:text-xs font-semibold hover:bg-neutral-800 disabled:opacity-60"
             type="button"
           >
             Buy Now
@@ -952,59 +1184,35 @@ function ProductCard({ product: p, userId }) {
           <button
             onClick={handleAddToCart}
             disabled={adding || stock === 0}
-            className="px-3 py-2 rounded-xl bg-amber-400 text-black text-xs sm:text-sm font-semibold hover:bg-amber-300 disabled:opacity-60"
+            className="w-full px-3 py-1.5 rounded-xl bg-amber-400 text-black text-[11px] sm:text-xs font-semibold hover:bg-amber-300 disabled:opacity-60"
             type="button"
           >
             {adding ? "Adding..." : added ? "Added ✓" : "Add to Cart"}
           </button>
-        </div>
-
-        {/* Tag strip */}
-        <div className="mt-3 flex items-center justify-center gap-2 flex-wrap min-h-[22px]">
-          {p?.tags || p?.tagsEn || p?.tagsHi ? (
-            Array.from(
-              new Set([...(p?.tags || []), ...(p?.tagsEn || []), ...(p?.tagsHi || [])])
-            )
-              .slice(0, 3)
-              .map((t) => (
-                <span
-                  key={t}
-                  className="text-[10px] px-2 py-1 rounded-full bg-neutral-100 border border-neutral-200 text-neutral-700"
-                >
-                  #{t}
-                </span>
-              ))
-          ) : (
-            <span className="text-[10px] px-2 py-1 rounded-full bg-neutral-100 border border-neutral-200 text-neutral-700">
-              <Tag className="inline w-3 h-3 mr-1" />
-              wellness
-            </span>
-          )}
         </div>
       </div>
     </motion.article>
   );
 }
 
+
 /* --------------------------- Filters Panel --------------------------- */
 function FiltersPanel(props) {
   const {
     categoryOptions = [],
     selectedCategories = [],
-    setSelectedCategories = () => {},
+    setSelectedCategories = () => { },
     priceStats = { min: 0, max: 0 },
     minPrice = 0,
-    setMinPrice = () => {},
+    setMinPrice = () => { },
     maxPrice = 0,
-    setMaxPrice = () => {},
-    ratingAtLeast = 0,
-    setRatingAtLeast = () => {},
+    setMaxPrice = () => { },
     inStockOnly = false,
-    setInStockOnly = () => {},
+    setInStockOnly = () => { },
     tagOptions = [],
     selectedTags = [],
-    setSelectedTags = () => {},
-    resetAll = () => {},
+    setSelectedTags = () => { },
+    resetAll = () => { },
   } = props || {};
 
   const [open, setOpen] = React.useState(true);
@@ -1059,64 +1267,35 @@ function FiltersPanel(props) {
         <div id={panelId} aria-labelledby={summaryId} className="space-y-4">
           {(selectedCategories.length > 0 ||
             selectedTags.length > 0 ||
-            inStockOnly ||
-            ratingAtLeast > 0) && (
-            <div className="bg-white border border-neutral-200 rounded-xl p-3 sm:p-4">
-              <div className="flex flex-wrap gap-2 text-xs">
-                {selectedCategories.map((c) => (
-                  <span
-                    key={`cat-${c}`}
-                    className="px-2 py-1 rounded-full bg-neutral-900 text-white"
-                  >
-                    {c}
-                  </span>
-                ))}
-                {selectedTags.map((t) => (
-                  <span
-                    key={`tag-${t}`}
-                    className="px-2 py-1 rounded-full bg-neutral-200"
-                  >
-                    #{t}
-                  </span>
-                ))}
-                {inStockOnly && (
-                  <span className="px-2 py-1 rounded-full bg-emerald-100 text-emerald-700">
-                    In stock
-                  </span>
-                )}
-                {ratingAtLeast > 0 && (
-                  <span className="px-2 py-1 rounded-full bg-amber-100 text-amber-800">
-                    {ratingAtLeast}★ & up
-                  </span>
-                )}
+            inStockOnly) && (
+              <div className="bg-white border border-neutral-200 rounded-xl p-3 sm:p-4">
+                <div className="flex flex-wrap gap-2 text-xs">
+                  {selectedCategories.map((c) => (
+                    <span
+                      key={`cat-${c}`}
+                      className="px-2 py-1 rounded-full bg-neutral-900 text-white"
+                    >
+                      {c}
+                    </span>
+                  ))}
+                  {selectedTags.map((t) => (
+                    <span
+                      key={`tag-${t}`}
+                      className="px-2 py-1 rounded-full bg-neutral-200"
+                    >
+                      #{t}
+                    </span>
+                  ))}
+                  {inStockOnly && (
+                    <span className="px-2 py-1 rounded-full bg-emerald-100 text-emerald-700">
+                      In stock
+                    </span>
+                  )}
+                </div>
               </div>
-            </div>
-          )}
+            )}
 
-          {Array.isArray(categoryOptions) && categoryOptions.length > 0 && (
-            <details className="bg-white rounded-xl border border-neutral-200 p-4 sm:p-5" open>
-              <summary className="cursor-pointer list-none flex items-center gap-2 font-medium">
-                <Filter className="w-4 h-4" /> Category
-              </summary>
-              <div className="mt-3 sm:mt-4 max-h-48 overflow-auto pr-1 space-y-2">
-                {categoryOptions.map((c) => (
-                  <label key={c} className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={selectedCategories.includes(c)}
-                      onChange={(e) =>
-                        setSelectedCategories((prev = []) =>
-                          e.target.checked ? [...prev, c] : prev.filter((x) => x !== c)
-                        )
-                      }
-                    />
-                    <span className="truncate">{c}</span>
-                  </label>
-                ))}
-              </div>
-            </details>
-          )}
-
+          {/* Price */}
           <details className="bg-white rounded-xl border border-neutral-200 p-4 sm:p-5" open>
             <summary className="cursor-pointer list-none flex items-center gap-2 font-medium">
               <BadgePercent className="w-4 h-4" /> Price
@@ -1172,38 +1351,32 @@ function FiltersPanel(props) {
             </p>
           </details>
 
-          <details className="bg-white rounded-xl border border-neutral-200 p-4 sm:p-5" open>
-            <summary className="cursor-pointer list-none font-medium">
-              Customer Reviews
-            </summary>
-            <div className="mt-3">
-              {[5, 4, 3, 2, 1].map((r) => (
-                <label
-                  key={r}
-                  className="flex items-center gap-2 text-sm mb-1 cursor-pointer"
-                >
-                  <input
-                    type="radio"
-                    name="rating"
-                    checked={ratingAtLeast === r}
-                    onChange={() => setRatingAtLeast(r)}
-                  />
-                  <span className="flex items-center gap-1">
-                    <Stars value={r} />{" "}
-                    <span className="text-xs text-neutral-600">&nbsp;and up</span>
-                  </span>
-                </label>
-              ))}
-              <button
-                onClick={() => setRatingAtLeast(0)}
-                className="mt-2 text-xs hover:underline"
-                type="button"
-              >
-                Clear
-              </button>
-            </div>
-          </details>
+          {/* ✅ Category */}
+          {Array.isArray(categoryOptions) && categoryOptions.length > 0 && (
+            <details className="bg-white rounded-xl border border-neutral-200 p-4 sm:p-5" open>
+              <summary className="cursor-pointer list-none flex items-center gap-2 font-medium">
+                <Filter className="w-4 h-4" /> Category
+              </summary>
+              <div className="mt-3 sm:mt-4 max-h-48 overflow-auto pr-1 space-y-2">
+                {categoryOptions.map((c) => (
+                  <label key={c} className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={selectedCategories.includes(c)}
+                      onChange={(e) =>
+                        setSelectedCategories((prev = []) =>
+                          e.target.checked ? [...prev, c] : prev.filter((x) => x !== c)
+                        )
+                      }
+                    />
+                    <span className="truncate">{c}</span>
+                  </label>
+                ))}
+              </div>
+            </details>
+          )}
 
+          {/* Availability */}
           <details className="bg-white rounded-xl border border-neutral-200 p-4 sm:p-5" open>
             <summary className="cursor-pointer list-none font-medium">
               Availability
@@ -1220,6 +1393,7 @@ function FiltersPanel(props) {
             </div>
           </details>
 
+          {/* Popular Tags (these are general product tags; keep or remove as you prefer) */}
           {Array.isArray(tagOptions) && tagOptions.length > 0 && (
             <details className="bg-white rounded-xl border border-neutral-200 p-4 sm:p-5" open>
               <summary className="cursor-pointer list-none font-medium">
@@ -1237,11 +1411,10 @@ function FiltersPanel(props) {
                           active ? prev.filter((x) => x !== t) : [...prev, t]
                         )
                       }
-                      className={`px-3 py-1.5 rounded-full text-xs border ${
-                        active
+                      className={`px-3 py-1.5 rounded-full text-xs border ${active
                           ? "bg-neutral-900 text-white border-neutral-900"
                           : "bg-white border-neutral-200"
-                      }`}
+                        }`}
                     >
                       {t}
                     </button>

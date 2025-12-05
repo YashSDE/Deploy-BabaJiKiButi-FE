@@ -1,8 +1,10 @@
 // src/page/products/ProductPageAlt.jsx
 import React, { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
+import { createPortal } from "react-dom";
 import {
   ChevronDown,
+  ChevronLeft,
   ShoppingCart,
   ArrowUp,
   Star,
@@ -23,6 +25,8 @@ import {
   MapPin,
   Clock,
   AlertCircle,
+  X,
+  Info
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { useAuth } from "../../../auth/AuthContext";
@@ -78,32 +82,16 @@ export default function ProductPageAlt() {
       </div>
     );
   }
-  if (notFound || !product) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-[#fff7f2]">
-        <div className="bg-white p-10 rounded-2xl shadow-sm text-center ring-1 ring-emerald-100">
-          <h1 className="text-2xl font-bold mb-2">Product not found</h1>
-          <p className="mb-6">We couldn’t find a product for “{slug}”.</p>
-          <a
-            href="/products"
-            className="bg-emerald-600 text-white px-5 py-2 rounded-md hover:bg-emerald-700"
-          >
-            Back to Products
-          </a>
-        </div>
-      </div>
-    );
-  }
 
   const productData = { data: product };
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-amber-50 to-white">
       {/* Language toggle */}
-      <div className="fixed top-4 py-30 right-4 z-50">
+      <div className="fixed  py-30 right-4 z-30">
         <button
           onClick={() => setLanguage(language === "en" ? "hi" : "en")}
-          className="bg-white px-4 py-2 rounded-full shadow-lg border-2 border-amber-200 hover:border-amber-400 transition-all font-medium text-sm"
+          className="bg-white px-4 py-2 rounded-full h-8 shadow-lg border-2 border-amber-200 hover:border-amber-400 transition-all font-medium text-sm"
         >
           {language === "en" ? "हिंदी" : "English"}
         </button>
@@ -142,6 +130,13 @@ function ProductHero({ data, language = "en" }) {
   const MAX_QTY = stock > 0 ? Math.min(stock, 10) : 10;
   const clampQty = (n) => Math.min(Math.max(n, 1), MAX_QTY);
 
+  const [showLabPreview, setShowLabPreview] = React.useState(false);
+  const [marqueePaused, setMarqueePaused] = React.useState(false);
+  const labThumbs = React.useMemo(
+    () => Array.from({ length: 6 }, (_, i) => i),
+    []
+  );
+
   // ---- Auth + user ----
   const navigate = useNavigate();
   const { isAuthenticated } = useAuth();
@@ -152,6 +147,211 @@ function ProductHero({ data, language = "en" }) {
   // UI states for CTA buttons
   const [adding, setAdding] = React.useState(false);
   const [added, setAdded] = React.useState(false);
+
+  // 🔗 Scroll to reviews (desktop + mobile)
+  const scrollToReviews = React.useCallback((e) => {
+    if (e && e.preventDefault) e.preventDefault();
+
+    if (typeof document === "undefined") return;
+    const el = document.getElementById("product-reviews");
+    if (!el) return;
+
+    try {
+      // simple smooth scroll first
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch {
+      // fallback with small offset for sticky headers
+      const headerOffset = 72; // tweak if your navbar is taller/shorter
+      const rect = el.getBoundingClientRect();
+      const scrollTop = window.scrollY || window.pageYOffset || 0;
+      const targetY = rect.top + scrollTop - headerOffset;
+
+      window.scrollTo({
+        top: targetY,
+        left: 0,
+        behavior: "smooth",
+      });
+    }
+  }, []);
+
+  // Build embed URL for big iframe
+  const getLabReportEmbedUrl = (raw = "") => {
+    if (!raw) return null;
+    try {
+      const url = new URL(raw);
+      let id = null;
+      const byD = url.pathname.match(/\/d\/([^/]+)/);
+      if (byD && byD[1]) id = byD[1];
+      if (!id) {
+        const qId = url.searchParams.get("id");
+        if (qId) id = qId;
+      }
+      if (id) return `https://drive.google.com/file/d/${id}/preview`;
+      return raw;
+    } catch {
+      return raw;
+    }
+  };
+
+
+  function TagDetailModal({ tag, language, prettifyTag, describeTag, onClose }) {
+  if (!tag) return null;
+  if (typeof document === "undefined") return null;
+
+  return createPortal(
+    <div className="fixed inset-0 z-[9998] flex items-center justify-center bg-black/60 backdrop-blur-sm">
+      <div className="relative max-w-md w-full mx-4 bg-white rounded-3xl shadow-2xl border border-amber-200/80 overflow-hidden">
+        {/* soft background blobs */}
+        <div className="absolute -top-10 -right-10 w-32 h-32 bg-amber-100 rounded-full opacity-60" />
+        <div className="absolute -bottom-16 -left-10 w-40 h-40 bg-orange-100 rounded-full opacity-60" />
+
+        <div className="relative p-6 sm:p-8">
+          <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-amber-100 flex items-center justify-center">
+                <Info className="w-5 h-5 text-amber-700" />
+              </div>
+              <div>
+                <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-amber-500">
+                  {language === "en" ? "Tag insight" : "टैग विवरण"}
+                </p>
+                <h3 className="text-xl sm:text-2xl font-bold text-gray-900">
+                  {prettifyTag(tag)}
+                </h3>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 rounded-full hover:bg-gray-100 transition"
+              aria-label="Close tag info"
+            >
+              <X className="w-4 h-4 text-gray-500" />
+            </button>
+          </div>
+
+          <p className="text-sm sm:text-base text-gray-700 leading-relaxed mb-4">
+            {describeTag(tag)}
+          </p>
+
+          <div className="flex flex-wrap gap-2 mt-2">
+            <span className="inline-flex items-center px-3 py-1 rounded-full bg-amber-50 text-[11px] font-medium text-amber-700 border border-amber-200">
+              {language === "en" ? "Applies to this product" : "इस उत्पाद पर लागू"}
+            </span>
+            <span className="inline-flex items-center px-3 py-1 rounded-full bg-gray-50 text-[11px] font-medium text-gray-600 border border-gray-200">
+              {language === "en"
+                ? "Auto-generated explanation"
+                : "स्वचालित रूप से तैयार विवरण"}
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+  // Build a lightweight thumbnail URL (no controls)
+  const getLabReportThumbUrl = (raw = "") => {
+    if (!raw) return null;
+    try {
+      const url = new URL(raw);
+      let id = null;
+      const byD = url.pathname.match(/\/d\/([^/]+)/);
+      if (byD && byD[1]) id = byD[1];
+      if (!id) {
+        const qId = url.searchParams.get("id");
+        if (qId) id = qId;
+      }
+      if (!id) return null;
+      return `https://drive.google.com/thumbnail?id=${id}&sz=w600`;
+    } catch {
+      return null;
+    }
+  };
+
+  const labReportUrl = getLabReportEmbedUrl(product.labReport);
+  const labThumbUrl = getLabReportThumbUrl(product.labReport);
+  const [thumbOk, setThumbOk] = React.useState(true);
+    // ---- Tag detail modal ----
+  const [activeTag, setActiveTag] = React.useState(null); // string | null
+
+  const prettifyTag = (tag = "") => {
+    if (!tag) return "";
+    return tag
+      .toString()
+      .replace(/[_-]+/g, " ")
+      .toLowerCase()
+      .replace(/\b\w/g, (c) => c.toUpperCase())
+      .trim();
+  };
+
+  const describeTag = (tag = "") => {
+    const pretty = prettifyTag(tag);
+    const t = tag.toLowerCase();
+
+    if (language === "en") {
+      if (t.includes("immune") || t.includes("immunity")) {
+        return "This tag shows that the formulation is focused on supporting your immune system and helping your body handle everyday infections and stress better.";
+      }
+      if (t.includes("liver") || t.includes("detox")) {
+        return "This tag indicates that the product is designed to support liver health and assist in natural detoxification pathways of the body.";
+      }
+      if (t.includes("sleep") || t.includes("stress") || t.includes("calm")) {
+        return "This tag suggests that the formulation is meant to promote relaxation, manage stress and support deeper, more restful sleep.";
+      }
+      if (t.includes("joint") || t.includes("bone")) {
+        return "This tag highlights benefits for joint and bone health, such as mobility, flexibility and long-term comfort.";
+      }
+      if (t.includes("skin") || t.includes("glow") || t.includes("hair")) {
+        return "This tag is used for products that focus on skin, hair or overall external appearance, supporting glow and nourishment from within.";
+      }
+      if (t.includes("sugar") || t.includes("diabetes") || t.includes("glycemic")) {
+        return "This tag usually represents support for healthy blood sugar balance along with lifestyle and dietary measures.";
+      }
+      if (t.includes("energy") || t.includes("vitality") || t.includes("stamina")) {
+        return "This tag marks products that are designed to support daily energy levels, stamina and overall vitality.";
+      }
+
+      // generic fallback (for unknown tags)
+      return `This tag highlights one of the key characteristics of this formulation: “${pretty}”. It helps you quickly understand what this product is designed to focus on.`;
+    } else {
+      if (t.includes("immune") || t.includes("immunity")) {
+        return "यह टैग दर्शाता है कि यह फ़ॉर्म्युलेशन आपकी रोग प्रतिरोधक क्षमता को सपोर्ट करने और रोज़मर्रा के संक्रमण व तनाव से बेहतर तरीके से निपटने के लिए बनाया गया है।";
+      }
+      if (t.includes("liver") || t.includes("detox")) {
+        return "यह टैग बताता है कि यह उत्पाद लीवर की सेहत और शरीर की प्राकृतिक डिटॉक्स प्रक्रिया को सपोर्ट करने के लिए विकसित किया गया है।";
+      }
+      if (t.includes("sleep") || t.includes("stress") || t.includes("calm")) {
+        return "यह टैग यह संकेत देता है कि यह फ़ॉर्म्युलेशन तनाव को मैनेज करने, मन को शांत रखने और गहरी, आरामदायक नींद में मदद करने के लिए बनाया गया है।";
+      }
+      if (t.includes("joint") || t.includes("bone")) {
+        return "यह टैग जोड़ों और हड्डियों की सेहत, लचीलापन और लंबे समय तक आराम को सपोर्ट करने से जुड़ा होता है।";
+      }
+      if (t.includes("skin") || t.includes("glow") || t.includes("hair")) {
+        return "यह टैग उन उत्पादों के लिए प्रयोग होता है जो त्वचा, बालों और बाहरी सौंदर्य पर फोकस करते हैं और अंदर से पोषण व ग्लो को सपोर्ट करते हैं।";
+      }
+      if (t.includes("sugar") || t.includes("diabetes") || t.includes("glycemic")) {
+        return "यह टैग ऐसे उत्पादों के लिए होता है जो लाइफ़स्टाइल और डायट के साथ मिलकर हेल्दी ब्लड शुगर बैलेंस को सपोर्ट करने के लिए बनाए गए हैं।";
+      }
+      if (t.includes("energy") || t.includes("vitality") || t.includes("stamina")) {
+        return "यह टैग उन उत्पादों के लिए होता है जो रोज़मर्रा की ऊर्जा, स्टैमिना और ओवरऑल वाइटैलिटी को सपोर्ट करने के लिए डिज़ाइन किए गए हैं।";
+      }
+
+      // generic fallback in Hindi
+      return `यह टैग इस फ़ॉर्म्युलेशन की एक महत्वपूर्ण विशेषता “${pretty}” को हाईलाइट करता है, ताकि आपको तुरंत समझ आ सके कि यह उत्पाद मुख्य रूप से किस पर फोकस करता है।`;
+    }
+  };
+
+  const handleTagInfo = (tag) => {
+    setActiveTag(tag);
+  };
+
+
+
+
+
 
   const addToCartFlow = async () => {
     if (!userId) {
@@ -192,11 +392,7 @@ function ProductHero({ data, language = "en" }) {
     }
   };
 
-  /* ------------------------------------------------------------------
-     ✅ FIXED: Buy Now → ensures item in cart → jumps to /address
-     ------------------------------------------------------------------ */
   const buyNowFlow = async () => {
-    // If not logged in, send to login with next=/address
     if (!userId) {
       const next = encodeURIComponent("/address?buynow=1");
       navigate(`/login?next=${next}`, {
@@ -206,9 +402,9 @@ function ProductHero({ data, language = "en" }) {
       return;
     }
     try {
-      await cartApi.addItem(userId, productId, qty); // ensure item exists in server cart
+      await cartApi.addItem(userId, productId, qty);
       window.dispatchEvent(new CustomEvent("cart:changed"));
-      navigate("/address?buynow=1"); // go straight to place-order/address page
+      navigate("/address?buynow=1");
     } catch (e) {
       console.error(e);
       if (typeof toast === "function") {
@@ -221,202 +417,524 @@ function ProductHero({ data, language = "en" }) {
     }
   };
 
-  return (
-    <div className="relative overflow-hidden bg-gradient-to-br from-amber-100 via-orange-50 to-amber-50">
-      <div className="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNjAiIGhlaWdodD0iNjAiIHZpZXdCb3g9IjAgMCA2MCA2MCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48ZyBmaWxsPSJub25lIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiPjxnIGZpbGw9IiNmYjkyM2MiIGZpbGwtb3BhY2l0eT0iMC4wNSI+PHBhdGggZD0iTTM2IDE0YzMuMzEgMCA2IDIuNjkgNiA2cy0yLjY5IDYtNiA2LTYtMi42OS02LTYgMi42OS02IDYtNk0yMCA0MGMzLjMxIDAgNiAyLjY5IDYgNnMtMi42OSA2LTYgNi02LTIuNjktNi02IDIuNjktNiA2LTYiLz48L2c+PC9nPjwvc3ZnPg==')] opacity-40"></div>
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 lg:py-20 relative">
-        <div className="grid lg:grid-cols-2 py-8 gap-12 items-center">
-          <div className="order-2 lg:order-1">
-            {tags.includes("BESTSELLER") && (
-              <span className="inline-block px-4 py-1 bg-gradient-to-r from-amber-500 to-orange-500 text-white rounded-full text-sm font-semibold mb-4 shadow-lg">
-                {language === "en" ? "⭐ BESTSELLER" : "⭐ बेस्टसेलर"}
-              </span>
-            )}
+  /* ---------- Shared sub-components (desktop + mobile) ---------- */
 
-            <h1 className="text-4xl lg:text-6xl font-bold text-gray-900 mb-4 leading-tight">
-              {language === "en" ? product.title : product.titleHi}
-            </h1>
+  const PriceQtyActions = () => (
+    <div className="bg-white rounded-xl p-4 sm:p-5 shadow-md border border-amber-200 mb-4 max-w-md">
+      <div className="flex items-baseline gap-3 mb-3">
+        <span className="text-2xl sm:text-3xl font-bold text-gray-900">
+          ₹{sp}
+        </span>
+        {mrp > 0 && (
+          <span className="text-sm sm:text-lg text-gray-400 line-through">
+            ₹{mrp}
+          </span>
+        )}
+        {discount > 0 && (
+          <span className="px-2 py-0.5 bg-green-500 text-white rounded-full text-[10px] sm:text-xs font-semibold">
+            {discount}% OFF
+          </span>
+        )}
+      </div>
 
-            <p className="text-xl lg:text-2xl text-amber-700 font-medium mb-4">
-              {language === "en" ? product.subtitle : product.subtitleHi}
+      <div className="text-xs sm:text-sm text-gray-600 mb-3">
+        {language === "en" ? (
+          <p>
+            <span className="font-semibold">Package:</span>{" "}
+            {product.qtySize} {product.qtyUnit} • {product.courseTime} days
+            course
+          </p>
+        ) : (
+          <p>
+            <span className="font-semibold">पैकेज:</span> {product.qtySize}{" "}
+            {product.qtyUnit} • {product.courseTime} दिन का कोर्स
+          </p>
+        )}
+      </div>
+
+      {/* Quantity selector (compact) */}
+      <div className="mb-3">
+        <label className="block text-[11px] sm:text-xs font-semibold text-gray-800 mb-1">
+          {language === "en" ? "Quantity" : "मात्रा"}
+        </label>
+        <div className="flex items-center gap-3">
+          <div className="inline-flex items-center border border-amber-200 rounded-lg overflow-hidden">
+            <button
+              type="button"
+              className="px-2 py-1 hover:bg-amber-50 disabled:opacity-40"
+              onClick={() => setQty((q) => clampQty(q - 1))}
+              disabled={qty <= 1}
+              aria-label="decrease"
+            >
+              −
+            </button>
+            <input
+              type="number"
+              inputMode="numeric"
+              className="w-12 sm:w-14 text-center outline-none py-1 text-sm"
+              value={qty}
+              min={1}
+              max={MAX_QTY}
+              onChange={(e) => {
+                const v = parseInt(e.target.value || "1", 10);
+                setQty(clampQty(Number.isFinite(v) ? v : 1));
+              }}
+            />
+            <button
+              type="button"
+              className="px-2 py-1 hover:bg-amber-50 disabled:opacity-40"
+              onClick={() => setQty((q) => clampQty(q + 1))}
+              disabled={qty >= MAX_QTY}
+              aria-label="increase"
+            >
+              +
+            </button>
+          </div>
+
+          <span className="text-[11px] sm:text-xs text-gray-500">
+            {stock > 0
+              ? language === "en"
+                ? `${stock} in stock`
+                : `${stock} स्टॉक में`
+              : language === "en"
+              ? "Out of stock"
+              : "स्टॉक खत्म"}
+          </span>
+        </div>
+      </div>
+
+      {/* Buttons (compact) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <button
+          onClick={addToCartFlow}
+          className="w-full bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-semibold py-2.5 sm:py-3 rounded-lg transition-all shadow-md flex items-center justify-center gap-2 disabled:opacity-60 text-sm"
+          disabled={stock === 0 || adding}
+          type="button"
+        >
+          <ShoppingCart className="w-4 h-4 sm:w-5 sm:h-5" />
+          {adding
+            ? language === "en"
+              ? "Adding..."
+              : "जोड़ रहे हैं..."
+            : added
+            ? language === "en"
+              ? "Added ✓"
+              : "जोड़ दिया ✓"
+            : language === "en"
+            ? "Add to Cart"
+            : "कार्ट में जोड़ें"}
+        </button>
+
+        <button
+          onClick={buyNowFlow}
+          className="w-full bg-white border border-amber-300 text-amber-700 hover:bg-amber-50 font-semibold py-2.5 sm:py-3 rounded-lg transition-all shadow-md disabled:opacity-60 text-sm"
+          disabled={stock === 0}
+          type="button"
+        >
+          {language === "en" ? "Buy Now" : "अभी खरीदें"}
+        </button>
+      </div>
+
+      {stock < 20 && stock > 0 && (
+        <p className="text-center text-red-600 text-[11px] sm:text-xs mt-2 font-medium">
+          {language === "en"
+            ? `Only ${stock} left in stock!`
+            : `स्टॉक में केवल ${stock} बचे!`}
+        </p>
+      )}
+    </div>
+  );
+
+  const LabReportArea = () =>
+    labReportUrl ? (
+      <>
+        <div className="mt-8">
+          <button
+            type="button"
+            onClick={() => setShowLabPreview(true)}
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white border border-amber-300 shadow-sm text-xs sm:text-sm font-medium text-amber-800 hover:bg-amber-50 hover:border-amber-400 transition"
+          >
+            <FlaskConical className="w-4 h-4" />
+            <span>
+              {language === "en" ? "View Lab Report" : "लैब रिपोर्ट देखें"}
+            </span>
+          </button>
+
+          <div className="mt-4 text-[11px] sm:text-xs text-gray-500">
+            {language === "en"
+              ? "Third-party lab test report for this batch."
+              : "इस बैच की थर्ड-पार्टी लैब टेस्ट रिपोर्ट।"}
+          </div>
+
+          {/* 🔁 Infinite sliding thumbnails */}
+          <div className="mt-3 mb-4 max-w-md">
+            <style>{`
+              @keyframes lab-marquee {
+                0%   { transform: translateX(0); }
+                100% { transform: translateX(-50%); }
+              }
+            `}</style>
+
+            <p className="text-[11px] font-semibold text-gray-500 mb-2">
+              {language === "en"
+                ? "Lab report snapshots"
+                : "लैब रिपोर्ट झलकियाँ"}
             </p>
 
-            <p className="text-lg text-gray-700 italic mb-6">
-              {language === "en" ? product.tagline : product.taglineHi}
-            </p>
-
-            <div className="flex items-center gap-2 mb-6">
-              <div className="flex">
-                {[...Array(5)].map((_, i) => (
-                  <Star key={i} className="w-5 h-5 fill-amber-400 text-amber-400" />
+            <div
+              className="relative overflow-hidden rounded-2xl border border-amber-200 bg-amber-50/60"
+              onMouseEnter={() => setMarqueePaused(true)}
+              onMouseLeave={() => setMarqueePaused(false)}
+            >
+              <div
+                className="flex gap-3 py-3 px-4"
+                style={{
+                  width: "max-content",
+                  animation: "lab-marquee 26s linear infinite",
+                  animationPlayState: marqueePaused ? "paused" : "running",
+                }}
+              >
+                {[...labThumbs, ...labThumbs].map((_, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => setShowLabPreview(true)}
+                    className="relative w-16 h-24 sm:w-20 sm:h-28 rounded-xl overflow-hidden bg-gray-100 border border-amber-200 shadow-sm group flex-shrink-0"
+                  >
+                    {labThumbUrl && thumbOk ? (
+                      <img
+                        src={labThumbUrl}
+                        alt={`Lab report snapshot ${i + 1}`}
+                        className="w-full h-full object-cover"
+                        onError={() => setThumbOk(false)}
+                      />
+                    ) : labReportUrl ? (
+                      <div className="absolute inset-0">
+                        <iframe
+                          src={labReportUrl}
+                          title={`Lab report mini preview ${i + 1}`}
+                          className="
+                            w-[140%]
+                            h-[140%]
+                            -translate-x-[14%]
+                            -translate-y-[10%]
+                            scale-110
+                            pointer-events-none
+                          "
+                        />
+                      </div>
+                    ) : (
+                      <>
+                        <div className="absolute inset-0 bg-gradient-to-b from-white to-gray-200" />
+                        <div className="absolute inset-x-2 top-3 h-1.5 rounded-full bg-gray-300/70" />
+                        <div className="absolute inset-x-2 top-6 h-1 rounded-full bg-gray-200" />
+                        <div className="absolute inset-x-2 top-9 h-1 rounded-full bg-gray-200" />
+                        <div className="absolute inset-x-2 top-12 h-1 rounded-full bg-gray-200" />
+                        <div className="absolute bottom-2 left-1/2 -translate-x-1/2 w-10 h-1.5 rounded-full bg-gray-300/80" />
+                      </>
+                    )}
+                  </button>
                 ))}
               </div>
-              <span className="text-gray-600">
-                ({safe(product.reviews).length}{" "}
-                {language === "en" ? "reviews" : "समीक्षाएं"})
-              </span>
             </div>
+          </div>
+        </div>
 
-            <div className="flex flex-wrap gap-2 mb-8">
-              {safe(language === "en" ? product.tagsEn : product.tagsHi)
-                .slice(0, 4)
-                .map((tag, i) => (
-                  <span
-                    key={i}
-                    className="px-3 py-1 bg-white border border-amber-200 rounded-full text-sm text-gray-700"
+        {showLabPreview && (
+          <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/70 backdrop-blur-sm">
+            <div className="relative w-full h-full md:h-[90vh] md:w-[90vw] bg-white rounded-none md:rounded-2xl shadow-2xl overflow-hidden">
+              <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 bg-gray-50">
+                <div className="flex items-center gap-2">
+                  <FlaskConical className="w-5 h-5 text-amber-600" />
+                  <p className="font-semibold text-sm md:text-base">
+                    {language === "en" ? "Lab Test Report" : "लैब टेस्ट रिपोर्ट"}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <a
+                    href={labReportUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hidden md:inline-flex text-xs md:text-sm px-3 py-1 rounded-full border border-amber-300 text-amber-700 hover:bg-amber-50"
                   >
-                    {tag}
-                  </span>
-                ))}
+                    {language === "en"
+                      ? "Open in new tab"
+                      : "नए टैब में खोलें"}
+                  </a>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowLabPreview(false)}
+                    className="p-1.5 rounded-full hover:bg-gray-200"
+                    aria-label="Close lab report"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <iframe
+                src={labReportUrl}
+                title="Lab report"
+                className="w-full h-[calc(100%-3rem)] md:h-[calc(100%-3.25rem)]"
+              />
+            </div>
+          </div>
+        )}
+      </>
+    ) : null;
+
+
+
+
+  /* --------------------- MAIN LAYOUT --------------------- */
+
+  return (
+    <div className="relative bg-gradient-to-br from-amber-100 via-orange-50 to-amber-50 md:overflow-hidden">
+      <div className="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNjAiIGhlaWdodD0iNjAiIHZpZXdCb3g9IjAgMCA2MCA2MCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48ZyBmaWxsPSJub25lIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiPjxnIGZpbGw9IiNmYjkyM2MiIGZpbGwtb3BhY2l0eT0iMC4wNSI+PHBhdGggZD0iTTM2IDE0YzMuMzEgMCA2IDIuNjkgNiA2cy0yLjY5IDYtNiA2LTYtMi42OS02LTYgMi42OS02IDYtNk0yMCA0MGMzLjMxIDAgNiAyLjY5IDYgNnMtMi42OSA2LTYgNi02LTIuNjktNi02IDIuNjktNiA2LTYiLz48L2c+PC9nPjwvc3ZnPg==')] opacity-40" />
+      {/* ...existing content of ProductHero (desktop, mobile, sticky bar, etc.) */}
+
+     <TagDetailModal
+  tag={activeTag}
+  language={language}
+  prettifyTag={prettifyTag}
+  describeTag={describeTag}
+  onClose={() => setActiveTag(null)}
+/>
+
+
+      {/* DESKTOP / TABLET VIEW */}
+      <div className="hidden md:block">
+        <div className="max-w-7xl mx-auto px-6 lg:px-8 py-12 lg:py-30 relative">
+          <div className="grid md:grid-cols-2 gap-10 lg:gap-14 items-start">
+            {/* IMAGE COLUMN */}
+            <div className="order-0 md:order-1 mt-2 md:mt-0 md:self-start">
+              <div className="relative max-w-md mx-auto">
+                <div className="absolute inset-0 bg-gradient-to-r from-amber-400 to-orange-400 rounded-3xl transform rotate-3 blur-2xl opacity-30" />
+                <img
+                  src={product.productImg || product.image}
+                  alt={product.title || "Product"}
+                  className="relative w-full h-auto object-contain transform hover:scale-105 transition-transform duration-300"
+                />
+              </div>
             </div>
 
-            {/* COMPACT: Price + Qty + Buttons */}
-            <div className="bg-white rounded-xl p-4 shadow-md border border-amber-200 mb-4 max-w-md">
-              <div className="flex items-baseline gap-3 mb-3">
-                <span className="text-3xl font-bold text-gray-900">₹{sp}</span>
+            {/* TEXT + CTAS COLUMN */}
+            <div className="order-1 md:order-0">
+              {tags.includes("BESTSELLER") && (
+                <span className="inline-block px-4 py-1 bg-gradient-to-r from-amber-500 to-orange-500 text-white rounded-full text-sm font-semibold mb-3 shadow-lg">
+                  {language === "en" ? "⭐ BESTSELLER" : "⭐ बेस्टसेलर"}
+                </span>
+              )}
+
+              <h1 className="text-4xl lg:text-5xl xl:text-6xl font-bold text-gray-900 mb-3 leading-tight">
+                {language === "en" ? product.title : product.titleHi}
+              </h1>
+
+              <p className="text-xl lg:text-2xl text-amber-700 font-medium mb-3">
+                {language === "en" ? product.subtitle : product.subtitleHi}
+              </p>
+
+              <p className="text-base lg:text-lg text-gray-700 italic mb-5 max-w-xl">
+                {language === "en" ? product.tagline : product.taglineHi}
+              </p>
+
+              <div className="flex items-center gap-2 mb-5">
+                <div className="flex">
+                  {[...Array(5)].map((_, i) => (
+                    <Star
+                      key={i}
+                      className="w-5 h-5 fill-amber-400 text-amber-400"
+                    />
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={scrollToReviews}
+                  className="text-sm text-gray-600 hover:text-amber-700 hover:underline underline-offset-2 cursor-pointer"
+                >
+                  ({safe(product.reviews).length}{" "}
+                  {language === "en" ? "reviews" : "समीक्षाएं"})
+                </button>
+              </div>
+
+<div className="flex flex-wrap gap-2 mb-6">
+  {safe(language === "en" ? product.tagsEn : product.tagsHi)
+    .slice(0, 4)
+    .map((tag, i) => (
+      <span
+        key={i}
+        className="flex items-center gap-1 px-3 py-1 bg-white/90 border border-amber-200 rounded-full text-sm text-gray-700 shadow-sm"
+      >
+        {tag}
+
+        <button
+          type="button"
+          onClick={() => handleTagInfo(tag)}
+          className="p-0.5 rounded-full hover:bg-amber-50 transition"
+          aria-label="More info about tag"
+        >
+          <Info size={14} className="text-gray-600" />
+        </button>
+      </span>
+    ))}
+</div>
+
+
+
+              <PriceQtyActions />
+              <LabReportArea />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* MOBILE VIEW */}
+      <div className="block md:hidden pb-24">
+        <div className="max-w-xl mx-auto px-4 pt-24">
+          {tags.includes("BESTSELLER") && (
+            <span className="inline-block px-3 py-1 bg-gradient-to-r from-amber-500 to-orange-500 text-white rounded-full text-xs font-semibold mb-2 shadow">
+              {language === "en" ? "⭐ BESTSELLER" : "⭐ बेस्टसेलर"}
+            </span>
+          )}
+
+          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 mb-2 leading-snug">
+            {language === "en" ? product.title : product.titleHi}
+          </h1>
+
+          <p className="text-base sm:text-lg text-amber-700 font-medium mb-2">
+            {language === "en" ? product.subtitle : product.subtitleHi}
+          </p>
+
+          <p className="text-sm sm:text-base text-gray-700 italic mb-3">
+            {language === "en" ? product.tagline : product.taglineHi}
+          </p>
+
+
+           <button
+              type="button"
+              onClick={scrollToReviews}
+              className="text-xs text-gray-600 hover:text-amber-700 hover:underline underline-offset-2 cursor-pointer"
+            >
+          
+          <div className="flex items-center gap-2 mb-3">
+           
+            <div className="flex">
+              {[...Array(5)].map((_, i) => (
+                <Star
+                  key={i}
+                  className="w-4 h-4 fill-amber-400 text-amber-400"
+                />
+              ))}
+            </div>
+            
+              ({safe(product.reviews).length}{" "}
+              {language === "en" ? "reviews" : "समीक्षाएं"})
+            
+          </div>
+ </button>
+          <div className="flex flex-wrap gap-2 mb-4">
+  {safe(language === "en" ? product.tagsEn : product.tagsHi)
+    .slice(0, 4)
+    .map((tag, i) => (
+      <span
+        key={i}
+        className="flex items-center gap-1 px-2.5 py-1 bg-white/95 border border-amber-200 rounded-full text-[11px] text-gray-700 shadow-sm"
+      >
+        {tag}
+        <button
+          type="button"
+          onClick={() => handleTagInfo(tag)}
+          className="p-0.5 rounded-full hover:bg-amber-50 transition"
+          aria-label="More info about tag"
+        >
+          <Info size={11} className="text-gray-600" />
+        </button>
+      </span>
+    ))}
+</div>
+
+
+          {/* Image below text for mobile */}
+          <div className="mb-4">
+            <div className="relative max-w-xs mx-auto">
+              <div className="absolute inset-0 bg-gradient-to-r from-amber-400 to-orange-400 rounded-3xl transform rotate-3 blur-2xl opacity-30" />
+              <img
+                src={product.productImg || product.image}
+                alt={product.title || "Product"}
+                className="relative w-full h-auto object-contain"
+              />
+            </div>
+          </div>
+
+          <PriceQtyActions />
+          <LabReportArea />
+        </div>
+      </div>
+
+      {/* ✅ Mobile sticky Add to Cart / Buy Now bar (mobile only) */}
+      {product && (
+        <div className="fixed inset-x-0 bottom-0 z-40 md:hidden">
+          <div className="mx-auto max-w-7xl px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 bg-white/95 backdrop-blur border-t border-amber-200 shadow-[0_-6px_16px_rgba(0,0,0,0.12)]">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex flex-col">
+                <span className="text-base font-bold text-gray-900">
+                  ₹{sp}
+                </span>
                 {mrp > 0 && (
-                  <span className="text-lg text-gray-400 line-through">₹{mrp}</span>
+                  <span className="text-xs text-gray-400 line-through">
+                    ₹{mrp}
+                  </span>
                 )}
                 {discount > 0 && (
-                  <span className="px-2 py-0.5 bg-green-500 text-white rounded-full text-xs font-semibold">
+                  <span className="text-[11px] text-green-600 font-semibold">
                     {discount}% OFF
                   </span>
                 )}
               </div>
 
-              <div className="text-sm text-gray-600 mb-3">
-                {language === "en" ? (
-                  <p>
-                    <span className="font-semibold">Package:</span>{" "}
-                    {product.qtySize} {product.qtyUnit} • {product.courseTime} days course
-                  </p>
-                ) : (
-                  <p>
-                    <span className="font-semibold">पैकेज:</span>{" "}
-                    {product.qtySize} {product.qtyUnit} • {product.courseTime} दिन का कोर्स
-                  </p>
-                )}
-              </div>
-
-              {/* Quantity selector (compact) */}
-              <div className="mb-3">
-                <label className="block text-xs font-semibold text-gray-800 mb-1">
-                  {language === "en" ? "Quantity" : "मात्रा"}
-                </label>
-                <div className="flex items-center gap-3">
-                  <div className="inline-flex items-center border border-amber-200 rounded-lg overflow-hidden">
-                    <button
-                      type="button"
-                      className="px-2 py-1 hover:bg-amber-50 disabled:opacity-40"
-                      onClick={() => setQty((q) => clampQty(q - 1))}
-                      disabled={qty <= 1}
-                      aria-label="decrease"
-                    >
-                      −
-                    </button>
-                    <input
-                      type="number"
-                      inputMode="numeric"
-                      className="w-14 text-center outline-none py-1"
-                      value={qty}
-                      min={1}
-                      max={MAX_QTY}
-                      onChange={(e) => {
-                        const v = parseInt(e.target.value || "1", 10);
-                        setQty(clampQty(Number.isFinite(v) ? v : 1));
-                      }}
-                    />
-                    <button
-                      type="button"
-                      className="px-2 py-1 hover:bg-amber-50 disabled:opacity-40"
-                      onClick={() => setQty((q) => clampQty(q + 1))}
-                      disabled={qty >= MAX_QTY}
-                      aria-label="increase"
-                    >
-                      +
-                    </button>
-                  </div>
-
-                  <span className="text-xs text-gray-500">
-                    {stock > 0
-                      ? language === "en"
-                        ? `${stock} in stock`
-                        : `${stock} स्टॉक में`
-                      : language === "en"
-                        ? "Out of stock"
-                        : "स्टॉक खत्म"}
-                  </span>
-                </div>
-              </div>
-
-              {/* Buttons (compact) */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="flex-1 flex gap-2">
                 <button
                   onClick={addToCartFlow}
-                  className="w-full bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-semibold py-3 rounded-lg transition-all shadow-md flex items-center justify-center gap-2 disabled:opacity-60"
+                  className="flex-1 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-semibold py-2.5 rounded-full text-sm flex items-center justify-center gap-1.5 disabled:opacity-60"
                   disabled={stock === 0 || adding}
                   type="button"
                 >
-                  <ShoppingCart className="w-5 h-5" />
+                  <ShoppingCart className="w-4 h-4" />
                   {adding
                     ? language === "en"
                       ? "Adding..."
                       : "जोड़ रहे हैं..."
                     : added
-                      ? language === "en"
-                        ? "Added ✓"
-                        : "जोड़ दिया ✓"
-                      : language === "en"
-                        ? "Add to Cart"
-                        : "कार्ट में जोड़ें"}
+                    ? language === "en"
+                      ? "Added ✓"
+                      : "जोड़ दिया ✓"
+                    : language === "en"
+                    ? "Add to Cart"
+                    : "कार्ट में जोड़ें"}
                 </button>
 
                 <button
                   onClick={buyNowFlow}
-                  className="w-full bg-white border border-amber-300 text-amber-700 hover:bg-amber-50 font-semibold py-3 rounded-lg transition-all shadow-md disabled:opacity-60"
+                  className="flex-1 bg-white border border-amber-300 text-amber-700 hover:bg-amber-50 font-semibold py-2.5 rounded-full text-sm disabled:opacity-60"
                   disabled={stock === 0}
                   type="button"
                 >
                   {language === "en" ? "Buy Now" : "अभी खरीदें"}
                 </button>
               </div>
-
-              {stock < 20 && stock > 0 && (
-                <p className="text-center text-red-600 text-xs mt-2 font-medium">
-                  {language === "en"
-                    ? `Only ${stock} left in stock!`
-                    : `स्टॉक में केवल ${stock} बचे!`}
-                </p>
-              )}
-            </div>
-
-            {product.labReport ? (
-              <a
-                href={product.labReport}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center text-amber-700 hover:text-amber-800 font-medium"
-              >
-                {language === "en" ? "📋 View Lab Report" : "📋 लैब रिपोर्ट देखें"}
-              </a>
-            ) : null}
-          </div>
-
-          <div className="order-0 lg:order-1 -mt-10 md:-mt-20 lg:-mt-26">
-            <div className="relative">
-              <div className="absolute inset-0 bg-gradient-to-r from-amber-400 to-orange-400 rounded-3xl transform rotate-3 blur-2xl opacity-30"></div>
-              <img
-                src={product.productImg || product.image}
-                alt={product.title || "Product"}
-                className="relative transform hover:scale-105 transition-transform duration-300"
-              />
             </div>
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }
+
+
+
 
 function ProductInfo({ data, language = "en" }) {
   const product = obj(data?.data);
@@ -705,7 +1223,9 @@ function KeyHerbs({ data, language = "en" }) {
                       <p className="text-xs text-slate-600">{descHi}</p>
                     ) : null}
                     {!descEn && !descHi ? (
-                      <p className="text-sm italic text-slate-500">No description added</p>
+                      <p className="text-sm italic text-slate-500">
+                        No description added
+                      </p>
                     ) : null}
                   </div>
                 </div>
@@ -789,7 +1309,9 @@ function Ingredients({ data, language = "en" }) {
 function Usage({ data, language = "en" }) {
   const product = obj(data?.data);
   const usage = safe(language === "en" ? product.usage : product.usageHi);
-  const safety = safe(language === "en" ? product.safetyFirst : product.safetyFirstHi);
+  const safety = safe(
+    language === "en" ? product.safetyFirst : product.safetyFirstHi
+  );
   const precautions = safe(
     language === "en" ? product.precautionsWarnings : product.precautionsWarningsHi
   );
@@ -868,7 +1390,7 @@ function Reviews({ data, language = "en" }) {
   const reviews = safe(product.reviews);
 
   return (
-    <div className="py-16 px-4 sm:px-6 lg:px-8">
+    <div id="product-reviews" className="py-16 px-4 sm:px-6 lg:px-8">
       <div className="max-w-7xl mx-auto">
         <div className="text-center mb-12">
           <h2 className="text-4xl font-bold text-gray-900 mb-4">
@@ -895,7 +1417,9 @@ function Reviews({ data, language = "en" }) {
                 ))}
               </div>
 
-              <p className="text-gray-700 mb-4 leading-relaxed">{review?.review}</p>
+              <p className="text-gray-700 mb-4 leading-relaxed">
+                {review?.review}
+              </p>
 
               <div className="border-t pt-4">
                 <p className="font-semibold text-gray-900">{review?.name}</p>
@@ -941,10 +1465,14 @@ function FAQ({ data, language = "en" }) {
       <div className="max-w-4xl mx-auto">
         <div className="text-center mb-12">
           <h2 className="text-4xl font-bold text-gray-900 mb-4">
-            {language === "en" ? "Frequently Asked Questions" : "अक्सर पूछे जाने वाले प्रश्न"}
+            {language === "en"
+              ? "Frequently Asked Questions"
+              : "अक्सर पूछे जाने वाले प्रश्न"}
           </h2>
           <p className="text-lg text-gray-600">
-            {language === "en" ? "Everything you need to know" : "आपको जानने की जरूरत है सब कुछ"}
+            {language === "en"
+              ? "Everything you need to know"
+              : "आपको जानने की जरूरत है सब कुछ"}
           </p>
         </div>
 
@@ -1002,7 +1530,9 @@ function TrustBadges({ data, language = "en" }) {
       <div className="max-w-7xl mx-auto">
         <div className="text-center mb-12">
           <h2 className="text-4xl font-bold text-gray-900 mb-4">
-            {language === "en" ? "Our Commitment to Quality" : "गुणवत्ता के प्रति हमारी प्रतिबद्धता"}
+            {language === "en"
+              ? "Our Commitment to Quality"
+              : "गुणवत्ता के प्रति हमारी प्रतिबद्धता"}
           </h2>
         </div>
 
@@ -1030,7 +1560,9 @@ function TrustBadges({ data, language = "en" }) {
 
         <div className="bg-white rounded-3xl p-12 shadow-2xl border-2 border-amber-200 text-center">
           {tagLine ? (
-            <p className="text-2xl text-gray-800 mb-8 leading-relaxed">{tagLine}</p>
+            <p className="text-2xl text-gray-800 mb-8 leading-relaxed">
+              {tagLine}
+            </p>
           ) : null}
 
           <button
@@ -1060,15 +1592,19 @@ function BackToTop() {
     <button
       onClick={goTop}
       aria-label="Back to top"
-      className={`fixed bottom-[calc(1.5rem+env(safe-area-inset-bottom))] left-1/2 z-50
+      className={`fixed
+            bottom-[calc(5.5rem+env(safe-area-inset-bottom))] md:bottom-[calc(1.5rem+env(safe-area-inset-bottom))]
+            left-1/2 z-50
             -translate-x-1/2
             rounded-full shadow-lg border-2 border-amber-200
             bg-gradient-to-r from-amber-500 to-orange-500 text-white p-3
             hover:from-amber-600 hover:to-orange-600 transition-all
             md:p-4 md:text-lg
-            ${show
-              ? "opacity-100 translate-y-0 pointer-events-auto"
-              : "opacity-0 translate-y-3 pointer-events-none"}`}
+            ${
+              show
+                ? "opacity-100 translate-y-0 pointer-events-auto"
+                : "opacity-0 translate-y-3 pointer-events-none"
+            }`}
     >
       <ArrowUp className="w-5 h-5" />
     </button>

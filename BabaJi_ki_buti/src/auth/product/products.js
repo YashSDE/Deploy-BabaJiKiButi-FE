@@ -85,3 +85,65 @@ export async function searchProducts(q, { page = 0, size = 20 } = {}) {
     return { items: [], total: 0, page, size };
   }
 }
+
+
+export async function getProductsByCategory(categoryName) {
+  if (!categoryName) return [];
+  // try server search first
+  try {
+    const { items } = await searchProducts(categoryName, { page: 0, size: 100 });
+    if (Array.isArray(items) && items.length) return items.map(toProduct);
+  } catch {}
+  // fallback: client filter
+  const all = await getAllProducts();
+  const c = (categoryName ?? "").toString().trim().toLowerCase();
+  return all.filter((p) => {
+    const cat = p?.category || p?.categoryName || p?.categoryEn || p?.type || "";
+    return cat.toString().trim().toLowerCase() === c;
+  });
+}
+
+/** GET /api/products/category/{categoryId}?page=&size= */
+export async function getProductsByCategoryId(categoryId, { page = 0, size = 50 } = {}) {
+  if (categoryId == null || categoryId === "") return { items: [], total: 0, page: 0, size };
+  try {
+    // Your controller returns ApiResponse<Page<ProductDto>>
+    const res = await app.get(`/products/category/${encodeURIComponent(categoryId)}`, {
+      params: { page, size }
+    });
+    const pageObj = res?.data?.data ?? res?.data ?? null;
+    const content = pageObj?.content ?? [];
+    return {
+      items: Array.isArray(content) ? content.map((p) => ({ ...p })) : [],
+      total: pageObj?.totalElements ?? content.length ?? 0,
+      page: pageObj?.number ?? page,
+      size: pageObj?.size ?? size,
+    };
+  } catch {
+    return { items: [], total: 0, page: 0, size };
+  }
+}
+
+// ... all your existing exports (getProductBySlug, getProductById, getAllProducts, etc.)
+
+/** PATCH-like update: only send fields you want to change */
+export async function updateProductPartial(id, patch) {
+  if (id == null) return null;
+  try {
+    const res = await app.put(`/products/${id}`, patch);
+    return toProduct(getPayload(res));
+  } catch (e) {
+    throw e;
+  }
+}
+
+/** DELETE /api/products/{id} */
+export async function deleteProductApi(id) {
+  if (id == null) return;
+  try {
+    return await app.delete(`/products/${id}`);
+  } catch (e) {
+    throw e;
+  }
+}
+

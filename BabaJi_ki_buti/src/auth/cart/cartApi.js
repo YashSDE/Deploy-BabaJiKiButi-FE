@@ -139,4 +139,54 @@ export const cartApi = {
     PRODUCTS_INDEX = new Map();
     await ensureProductsIndex();
   },
+  async startBuyNow(userId, productId, qty = 1) {
+    // userId is still passed, but backend should trust auth token
+    const res = await app.post(`/checkout/buy-now`, {
+      userId,
+      productId,
+      qty,
+    });
+    return unwrap(res); // expected: { sessionId, ... }
+  },
+    /**
+   * Remove any cart rows whose productId is in the given list.
+   * Used after successful payment so already-purchased items
+   * don't stay in the cart.
+   *
+   * @param {string|number} userId
+   * @param {Array<string|number>} productIds
+   */
+  async removePurchasedProducts(userId, productIds = []) {
+    if (!userId || !Array.isArray(productIds) || productIds.length === 0) return null;
+
+    // Normalize to string IDs for comparison
+    const wanted = new Set(productIds.map((id) => String(id)));
+
+    try {
+      // 1) Get latest cart from server
+      const cart = await this.getCart(userId);
+      const items = cart?.items || [];
+
+      // 2) Filter items whose productId matches purchased products
+      const toRemove = items.filter((it) =>
+        wanted.has(String(it.productId))
+      );
+
+      // 3) Remove them one-by-one using existing removeItem API
+      let latestCart = cart;
+      for (const it of toRemove) {
+        if (!it.cartItemId) continue;
+        latestCart = await this.removeItem(userId, it.cartItemId);
+      }
+
+      // 4) Notify listeners (NavBar badge, etc.)
+      window.dispatchEvent(new CustomEvent("cart:changed"));
+
+      return latestCart;
+    } catch (e) {
+      console.error("Failed to remove purchased items from cart", e);
+      return null;
+    }
+  },
+
 };

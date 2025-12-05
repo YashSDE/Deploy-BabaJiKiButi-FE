@@ -476,7 +476,7 @@ export default function AccountPage() {
   }
 
   return (
-    <div className="max-w-6xl mx-auto px-4 md:px-6 py-8 md:py-25">
+    <div className="max-w-6xl mx-auto px-4 md:px-6 pt-24 md:pt-32 pb-10">
       {/* Header */}
       <div className="mb-4 md:mb-8 flex items-center justify-between">
         <div>

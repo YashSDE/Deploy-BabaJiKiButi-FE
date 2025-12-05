@@ -248,10 +248,7 @@ const PricingPromotions = () => {
                     className="pl-10 pr-4 py-2 border border-gray-200 rounded-lg w-64 focus:outline-none focus:ring-2 focus:ring-green-500"
                   />
                 </div>
-                <button className="flex items-center gap-2 px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50">
-                  <Filter className="w-4 h-4" />
-                  Filter
-                </button>
+               
               </div>
 
               {/* Check Code */}

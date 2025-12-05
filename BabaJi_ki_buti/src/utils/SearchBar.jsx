@@ -26,16 +26,26 @@ export default function SearchBar() {
   const pausedRef = useRef(false);
   const tRef = useRef(null);
 
-  useEffect(() => {
-    // build a clean, unique list of category names
-    namesRef.current = Array.from(
-      new Set(CATEGORIES.map(c => (("Search For "+c?.name) ?? "").toString().trim()).filter(Boolean))
-    );
-    if (namesRef.current.length) tick();
+useEffect(() => {
+  // build a clean, unique list of category names
+  namesRef.current = Array.from(
+    new Set(
+      CATEGORIES
+        .map((c) => {
+          const rawName = (c?.name ?? "").toString().trim();
+          if (!rawName) return ""; // skip if no name
+          return `Search For ${rawName}`;
+        })
+        .filter(Boolean)
+    )
+  );
 
-    return () => clearTimeout(tRef.current);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  if (namesRef.current.length) tick();
+
+  return () => clearTimeout(tRef.current);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+}, []);
+
 
   function schedule(fn, ms) {
     if (tRef.current) clearTimeout(tRef.current);

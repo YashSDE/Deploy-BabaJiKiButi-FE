@@ -1,5 +1,5 @@
 // src/page/address/AddressPage.jsx
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useRef } from "react";
 import { MapPin, Plus, Edit2, Trash2, Home, Briefcase } from "lucide-react";
 import { addressApi } from "../../auth/address/addressApi";
 import { useMe } from "../../auth/user/useMe";
@@ -23,7 +23,7 @@ export default function AddressSection({ userId: userIdProp }) {
 
   // ---------------- cache helpers ----------------
   const cacheKey = userId ? `addr_cache:${userId}` : null;
-  const bumpKey  = userId ? `addr_bump:${userId}` : null; // 👈 unified bump key
+  const bumpKey = userId ? `addr_bump:${userId}` : null; // 👈 unified bump key
 
   const readCache = () => {
     if (!cacheKey) return null;
@@ -89,6 +89,8 @@ export default function AddressSection({ userId: userIdProp }) {
   });
 
   const [formData, setFormData] = useState(emptyForm());
+
+  const scrollPosRef = useRef(0);
 
   // -------- helpers ----------
   const dedupeAndNormalize = (list) => {
@@ -183,9 +185,76 @@ export default function AddressSection({ userId: userIdProp }) {
     };
   }, [userId, bumpKey]);
 
+// Prevent background scroll when modal open.
+useEffect(() => {
+  if (typeof document === "undefined") return;
+  const body = document.body;
+  root.classList.add("hide-wa-fab");
+  if (showForm) {
+    // Preserve scroll position and lock background
+    scrollPosRef.current =
+      window.scrollY || window.pageYOffset || 0;
+
+    body.style.position = "fixed";
+    body.style.top = `-${scrollPosRef.current}px`;
+    body.style.left = "0";
+    body.style.right = "0";
+    body.style.overflow = "hidden";
+  } else {
+    // restore scroll and unlock
+    body.style.position = "";
+    body.style.top = "";
+    body.style.left = "";
+    body.style.right = "";
+    body.style.overflow = "";
+    window.scrollTo(0, scrollPosRef.current || 0);
+  }
+
+  return () => {
+    body.style.position = "";
+    body.style.top = "";
+    body.style.left = "";
+    body.style.right = "";
+    body.style.overflow = "";
+  };
+}, [showForm]);
+
+useEffect(() => {
+  if (typeof document === "undefined") return;
+
+  // selectors to target common WhatsApp FABs/icons (add any project-specific selector here)
+  const selectors = [
+    ".whatsapp-fab",
+    ".wa-fab",
+    "#wa-fab",
+    "#whatsapp",
+    ".whatsapp",
+    '[aria-label="WhatsApp"]',
+    '[title*="WhatsApp"]'
+  ];
+
+  const patched = [];
+  selectors.forEach((sel) => {
+    document.querySelectorAll(sel).forEach((el) => {
+      // save previous inline display so we can restore it later
+      patched.push({ el, prevDisplay: el.style.display });
+      el.style.display = "none";
+    });
+  });
+
+  return () => {
+    // restore original inline display values
+    patched.forEach(({ el, prevDisplay }) => {
+      el.style.display = prevDisplay ?? "";
+    });
+  };
+}, []);
+
+
   // -------- UI handlers ----------
   const handleInputChange = (e) => {
-    const { name, value } = e.target;
+    const { name, value, type } = e.target;
+    // For radio inputs, the value is correct; for others we just set string
     setFormData((f) => ({ ...f, [name]: value }));
   };
 
@@ -452,9 +521,7 @@ export default function AddressSection({ userId: userIdProp }) {
                   </div>
 
                   <div className="mb-2">
-                    <p className="font-semibold text-[#3d2b26] text-base leading-6">
-                      {addr.name}
-                    </p>
+                    <p className="font-semibold text-[#3d2b26] text-base leading-6">{addr.name}</p>
                     <p className="text-[#6b4c43] text-sm">{addr.phone}</p>
                   </div>
 
@@ -512,16 +579,19 @@ export default function AddressSection({ userId: userIdProp }) {
 
         {/* Modal */}
         {showForm && (
-          <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
-            <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto ring-1 ring-[#f1c5b6] shadow-xl">
-              <div className="sticky top-0 bg-gradient-to-r from-[#fff] to-[#fdeee7] border-b border-[#f3cbbd] px-6 py-4 rounded-t-2xl">
-                <h2 className="text-xl font-semibold text-[#3d2b26]">
+          <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-3 md:p-4">
+            {/* The overlay (this full-screen layer) can scroll if needed */}
+            <div className="bg-white rounded-2xl w-full max-w-lg md:max-w-2xl ring-1 ring-[#f1c5b6] shadow-xl">
+              {/* Header */}
+              <div className="bg-gradient-to-r from-[#fff] to-[#fdeee7] border-b border-[#f3cbbd] px-4 md:px-6 py-3 md:py-4 rounded-t-2xl">
+                <h2 className="text-lg md:text-xl font-semibold text-[#3d2b26]">
                   {editingId ? "Edit Address" : "Add a New Address"}
                 </h2>
               </div>
 
-              <div className="p-6">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Body */}
+              <div className="p-4 md:p-6">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 md:gap-4">
                   <div>
                     <label className="block text-sm font-medium text-[#6b4c43] mb-1">
                       Name <span className="text-red-500">*</span>
@@ -529,6 +599,7 @@ export default function AddressSection({ userId: userIdProp }) {
                     <input
                       type="text"
                       name="name"
+                      placeholder="Full name (e.g. Rahul Sharma)"
                       value={formData.name}
                       onChange={handleInputChange}
                       className="w-full px-3 py-2 rounded-lg border border-[#f1c5b6] focus:outline-none focus:ring-2 focus:ring-[#e6a995] bg-white"
@@ -542,6 +613,7 @@ export default function AddressSection({ userId: userIdProp }) {
                     <input
                       type="tel"
                       name="phone"
+                      placeholder="e.g. 9876543210"
                       value={formData.phone}
                       onChange={handleInputChange}
                       maxLength="10"
@@ -556,6 +628,7 @@ export default function AddressSection({ userId: userIdProp }) {
                     <input
                       type="text"
                       name="pincode"
+                      placeholder="6-digit pincode"
                       value={formData.pincode}
                       onChange={handleInputChange}
                       maxLength="6"
@@ -570,6 +643,7 @@ export default function AddressSection({ userId: userIdProp }) {
                     <input
                       type="text"
                       name="locality"
+                      placeholder="Locality / Area"
                       value={formData.locality}
                       onChange={handleInputChange}
                       className="w-full px-3 py-2 rounded-lg border border-[#f1c5b6] focus:outline-none focus:ring-2 focus:ring-[#e6a995] bg-white"
@@ -577,20 +651,21 @@ export default function AddressSection({ userId: userIdProp }) {
                   </div>
                 </div>
 
-                <div className="mt-4">
+                <div className="mt-3 md:mt-4">
                   <label className="block text-sm font-medium text-[#6b4c43] mb-1">
                     Address (Area and Street) <span className="text-red-500">*</span>
                   </label>
                   <textarea
                     name="address"
+                    placeholder="House No., Building, Street, Sector"
                     value={formData.address}
                     onChange={handleInputChange}
-                    rows="3"
+                    rows="2"
                     className="w-full px-3 py-2 rounded-lg border border-[#f1c5b6] focus:outline-none focus:ring-2 focus:ring-[#e6a995] bg-white"
                   />
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 md:gap-4 mt-3 md:mt-4">
                   <div>
                     <label className="block text-sm font-medium text-[#6b4c43] mb-1">
                       City/District/Town <span className="text-red-500">*</span>
@@ -598,6 +673,7 @@ export default function AddressSection({ userId: userIdProp }) {
                     <input
                       type="text"
                       name="city"
+                      placeholder="City / District"
                       value={formData.city}
                       onChange={handleInputChange}
                       className="w-full px-3 py-2 rounded-lg border border-[#f1c5b6] focus:outline-none focus:ring-2 focus:ring-[#e6a995] bg-white"
@@ -611,45 +687,32 @@ export default function AddressSection({ userId: userIdProp }) {
                     <input
                       type="text"
                       name="state"
+                      placeholder="State / Union Territory"
                       value={formData.state}
                       onChange={handleInputChange}
                       className="w-full px-3 py-2 rounded-lg border border-[#f1c5b6] focus:outline-none focus:ring-2 focus:ring-[#e6a995] bg-white"
                     />
                   </div>
-
-                  <div>
-                    <label className="block text-sm font-medium text-[#6b4c43] mb-1">
-                      Landmark (Optional)
-                    </label>
-                    <input
-                      type="text"
-                      name="landmark"
-                      value={formData.landmark}
-                      onChange={handleInputChange}
-                      className="w-full px-3 py-2 rounded-lg border border-[#f1c5b6] focus:outline-none focus:ring-2 focus:ring-[#e6a995] bg-white"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-medium text-[#6b4c43] mb-1">
-                      Alternate Phone (Optional)
-                    </label>
-                    <input
-                      type="tel"
-                      name="alternatePhone"
-                      value={formData.alternatePhone}
-                      onChange={handleInputChange}
-                      maxLength="10"
-                      className="w-full px-3 py-2 rounded-lg border border-[#f1c5b6] focus:outline-none focus:ring-2 focus:ring-[#e6a995] bg-white"
-                    />
-                  </div>
                 </div>
 
-                <div className="mt-4">
-                  <label className="block text-sm font-medium text-[#6b4c43] mb-2">
-                    Address Type
+                {/* <div className="mt-3 md:mt-4">
+                  <label className="block text-sm font-medium text-[#6b4c43] mb-1">
+                    Alternate Mobile (optional)
                   </label>
-                  <div className="flex gap-4">
+                  <input
+                    type="tel"
+                    name="alternatePhone"
+                    placeholder="Alternate mobile (optional)"
+                    value={formData.alternatePhone}
+                    onChange={handleInputChange}
+                    maxLength="10"
+                    className="w-full px-3 py-2 rounded-lg border border-[#f1c5b6] focus:outline-none focus:ring-2 focus:ring-[#e6a995] bg-white"
+                  />
+                </div> */}
+
+                <div className="mt-3 md:mt-4">
+                  <label className="block text-sm font-medium text-[#6b4c43] mb-2">Address Type</label>
+                  <div className="flex flex-wrap gap-4">
                     <label className="flex items-center cursor-pointer">
                       <input
                         type="radio"
@@ -677,21 +740,21 @@ export default function AddressSection({ userId: userIdProp }) {
                   </div>
                 </div>
 
-                <div className="flex gap-3 mt-6 justify-end">
+                <div className="flex gap-3 mt-5 md:mt-6 justify-end">
                   <button
                     onClick={() => {
                       setShowForm(false);
                       setEditingId(null);
                       setFormData(emptyForm());
                     }}
-                    className="px-6 py-2 rounded-lg ring-1 ring-inset ring-[#f1c5b6] text-[#6b4c43] hover:bg-[#fdeee7] font-medium"
+                    className="px-5 md:px-6 py-2 rounded-lg ring-1 ring-inset ring-[#f1c5b6] text-[#6b4c43] hover:bg-[#fdeee7] font-medium"
                   >
                     Cancel
                   </button>
                   <button
                     disabled={saving}
                     onClick={handleSubmit}
-                    className="px-6 py-2 rounded-lg bg-[#cc7f66] text-white hover:bg-[#b86f59] font-medium disabled:opacity-50"
+                    className="px-5 md:px-6 py-2 rounded-lg bg-[#cc7f66] text-white hover:bg-[#b86f59] font-medium disabled:opacity-50"
                   >
                     {saving ? "Saving…" : editingId ? "Update" : "Save"}
                   </button>
@@ -700,6 +763,7 @@ export default function AddressSection({ userId: userIdProp }) {
             </div>
           </div>
         )}
+
       </div>
     </div>
   );

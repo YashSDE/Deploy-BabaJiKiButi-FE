@@ -1,7 +1,7 @@
 // src/component/AdminHeader.jsx
 import React, { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Search, Bell, Menu, ChevronDown, LogOut, Settings, X } from "lucide-react";
+import { Search, Bell, Menu, ChevronDown, LogOut, Settings, X, UserIcon } from "lucide-react";
 import { useAuth } from "../../../../auth/AuthContext";
 // Adjust the import path if your AuthContext lives elsewhere
 
@@ -67,9 +67,16 @@ export default function AdminHeader({ sidebarOpen, setSidebarOpen }) {
   const displayName = user?.name || user?.username || "Admin User";
   const displayEmail = user?.email || "admin@babajikibuti.com";
   const avatarInitial = (displayName?.[0] || "A").toUpperCase();
+  const resolveAvatar = (url) => {
+  if (!url) return null;
+  if (url.startsWith("http")) return url;
+  return `${import.meta.env.VITE_API_BASE || ""}${url}`;
+};
+const avatarSrc = resolveAvatar(user?.avatarUrl);
+
 
   return (
-    <header className="bg-white border-b border-gray-200 px-6 py-3 flex items-center justify-between sticky top-0 z-10">
+    <header className="bg-white border-b border-gray-200 px-3 w-full py-3 flex items-center justify-between sticky top-0 z-10">
       {/* Left */}
       <div className="flex items-center space-x-4 flex-1">
         <button
@@ -80,7 +87,7 @@ export default function AdminHeader({ sidebarOpen, setSidebarOpen }) {
           <Menu className="w-5 h-5 text-gray-600" />
         </button>
 
-        <form
+        {/* <form
           onSubmit={(e) => {
             e.preventDefault();
             const q = e.currentTarget.search.value.trim();
@@ -96,13 +103,13 @@ export default function AdminHeader({ sidebarOpen, setSidebarOpen }) {
             placeholder="Search orders, customers..."
             className="flex-1 outline-none text-sm text-gray-600 bg-transparent"
           />
-        </form>
+        </form> */}
       </div>
 
       {/* Right */}
       <div className="flex items-center space-x-4">
         {/* Notifications */}
-        <div className="relative" ref={notifRef}>
+        {/* <div className="relative" ref={notifRef}>
           <button
             onClick={() => setShowNotifications((s) => !s)}
             className="relative p-2 hover:bg-gray-100 rounded-lg"
@@ -148,7 +155,7 @@ export default function AdminHeader({ sidebarOpen, setSidebarOpen }) {
               </div>
             </div>
           )}
-        </div>
+        </div> */}
 
         {/* User Menu */}
         <div className="relative" ref={userRef}>
@@ -162,9 +169,18 @@ export default function AdminHeader({ sidebarOpen, setSidebarOpen }) {
               <div className="text-sm font-semibold text-gray-800">{displayName}</div>
               <div className="text-xs text-gray-500">{displayEmail}</div>
             </div>
-            <div className="w-8 h-8 bg-emerald-600 rounded-full grid place-items-center text-white font-semibold text-sm">
-              {avatarInitial}
-            </div>
+            {avatarSrc ? (
+  <img
+    src={avatarSrc}
+    alt={displayName}
+    className="w-8 h-8 rounded-full object-cover border border-gray-200"
+  />
+) : (
+  <div className="w-8 h-8 bg-emerald-600 rounded-full grid place-items-center text-white font-semibold text-sm">
+    {avatarInitial}
+  </div>
+)}
+
             <ChevronDown className="w-4 h-4 text-gray-600" />
           </button>
 
@@ -174,6 +190,17 @@ export default function AdminHeader({ sidebarOpen, setSidebarOpen }) {
               role="menu"
               aria-label="User menu"
             >
+               <button
+                className="w-full px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-50 flex items-center space-x-2"
+                onClick={() => {
+                  setShowUserMenu(false);
+                  navigate("/admin/profile");
+                }}
+              >
+                <UserIcon className="w-4 h-4" />
+                <span>Admin Profile</span>
+              </button>
+
               <button
                 className="w-full px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 flex items-center space-x-2"
                 onClick={() => {

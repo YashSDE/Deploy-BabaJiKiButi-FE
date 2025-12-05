@@ -443,23 +443,14 @@ const BenefitSection = () => {
    
 
 {/* Pinned video section */}
+{/* Pinned video section */}
 <div
   ref={videoPinRef}
-  className={`relative mt-16 md:mt-22 ${isMobile ? "px-4" : ""}`}
-  style={
-    isMobile
-      ? {
-          width: "100%",
-          marginLeft: 0,
-        }
-      : {
-          width: "100vw",
-          marginLeft: "calc(-50vw + 50%)",
-        }
-  }
+  className={`relative mt-16 md:mt-24 ${isMobile ? "px-4" : ""}`}
 >
   <VideoPinSection />
 </div>
+
 
 
 

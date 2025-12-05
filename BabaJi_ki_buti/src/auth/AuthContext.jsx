@@ -101,6 +101,8 @@ const writeAppSession = (sessionId) => {
   window.dispatchEvent(new Event("appSession:updated"));
 };
 
+
+
 export default function AuthProvider({ children }) {
   const [user, setUser] = useState(null); // we will keep backend's UserDto here
   const [loading, setLoading] = useState(true);
@@ -323,6 +325,9 @@ export default function AuthProvider({ children }) {
     clearRefreshToken();
     localStorage.removeItem("appSession");
     sessionStorage.removeItem("appSession");
+      localStorage.removeItem("cart");
+  localStorage.removeItem("addressDraft");
+  localStorage.removeItem("wishlist");
     if (typeof window !== "undefined") {
       window.dispatchEvent(new Event("appSession:updated"));
     }

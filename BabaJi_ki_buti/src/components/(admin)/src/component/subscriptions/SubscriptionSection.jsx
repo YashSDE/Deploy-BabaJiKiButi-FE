@@ -13,6 +13,7 @@ import {
   Filter as FilterIcon,
 } from "lucide-react";
 import { subscriptionApi } from "../../../../../auth/subscription/subscriptionApi";
+import { useNavigate } from "react-router-dom";
 
 const cn = (...c) => c.filter(Boolean).join(" ");
 
@@ -183,7 +184,7 @@ export default function SubscriptionSection() {
   const [totalElements, setTotalElements] = useState(0);
   const [activeCount, setActiveCount] = useState(0);
   const [plan, setPlan] = useState(null);
-
+  const navigate = useNavigate();
   // filters
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
@@ -595,7 +596,7 @@ export default function SubscriptionSection() {
                       <div className="inline-flex items-center gap-2">
                         <button
   onClick={() =>
-    window.open(`/admin/users/${row.userId}/subscriptions`, "_blank")
+    navigate(`/admin/users/${row.userId}/subscriptions`)
   }
   className="text-xs rounded-lg border border-gray-200 px-2 py-1 text-gray-700 hover:bg-gray-50"
 >

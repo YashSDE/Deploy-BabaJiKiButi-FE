@@ -10,7 +10,7 @@ import { useMe } from "../auth/user/useMe";
 /* =========================================================
    UTILS
 ========================================================= */
-const SLIDE_DUR = 0.8; // seconds per slide transition
+const SLIDE_DUR = 0.95; // seconds per slide transition
 
 const parseINR = (val) => {
   if (val == null || val === "") return null;
@@ -520,7 +520,16 @@ function MembershipRow({ isMember, membersText, onJoin }) {
 /* =========================================================
    CARD (shorter & smoother on mobile)
 ========================================================= */
-function Card({ p, isMember, userId, onRequireMembership, widthPct, gutterPx }) {
+function Card({
+  p,
+  isMember,
+  userId,
+  onRequireMembership,
+  widthPct,
+  gutterPx,
+  onHoverChange,
+}) {
+
   const navigate = useNavigate();
   const [src, setSrc] = useState(p.image);
   const [qty, setQty] = useState(1);
@@ -574,28 +583,48 @@ function Card({ p, isMember, userId, onRequireMembership, widthPct, gutterPx }) 
     }
   };
 
-  const handleBuyNow = async () => {
-    if (isMembersOnly && !isMember) return requireMembership();
-    const productId = p.id ?? p.productId ?? p.slug;
-    const q = Number(qty) || 1;
+const handleBuyNow = async () => {
+  if (isMembersOnly && !isMember) return requireMembership();
 
-    if (!userId) {
-      try {
-        sessionStorage.setItem("PENDING_BUY", JSON.stringify({ productId, qty: q }));
-      } catch {}
-      return navigate("/login?next=/address");
-    }
+  const productId = p.productId ?? p.id ?? p.slug;
+  const q = Number(qty) || 1;
 
+  // If user is NOT logged in: remember what they wanted to buy, then go to login
+  if (!userId) {
     try {
-      setBuying(true);
-      await cartApi.addItem(userId, productId, q);
-      navigate("/address");
-    } catch (e) {
-      console.error("buyNow/addToCart failed", e);
-    } finally {
-      setBuying(false);
+      sessionStorage.setItem(
+        "PENDING_BUY",
+        JSON.stringify({ productId, qty: q })
+      );
+    } catch {
+      // ignore storage errors
     }
-  };
+    // after login they will be sent to payment
+    return navigate("/login?next=/payment");
+  }
+
+  // If user IS logged in: add the item to backend cart, then go to payment
+  try {
+    setBuying(true);
+
+    // 🔴 THIS is the important line: put item into backend cart
+    await cartApi.addItem(userId, productId, q);
+
+    // go straight to payment; PaymentSection will load cart & Cashfree will see items
+    navigate("/payment");
+  } catch (e) {
+    console.error("buyNow failed", e);
+    alert("Unable to start checkout. Please try again.");
+  } finally {
+    setBuying(false);
+  }
+};
+
+
+
+
+
+
 
   // Smoothly animating image height (shorter on phones)
   const imgH = isMobile ? 120 : 190;
@@ -609,7 +638,10 @@ function Card({ p, isMember, userId, onRequireMembership, widthPct, gutterPx }) 
     : undefined;
 
   return (
-    <div className="shrink-0" style={cardStyle}>
+    <div className="shrink-0" style={cardStyle}
+     onMouseEnter={() => onHoverChange?.(true)}
+    onMouseLeave={() => onHoverChange?.(false)}
+    >
       <div
         className="
           pc-cardBox group flex h-full flex-col overflow-hidden rounded-2xl bg-white
@@ -1026,6 +1058,11 @@ function DesktopCarousel({ title, subtitle, products, isMember, userId }) {
     paddingRight: gutterPx / 2,
     willChange: "transform",
   };
+  const handleCardHoverChange = (hovering) => {
+  // when hovering a card, stop autoplay; when leaving, resume
+  setRunning(!hovering);
+};
+
 
   const goNext = () => setI((x) => (canLoop ? x + 1 : Math.min(x + 1, endIndex)));
   const goPrev = () => setI((x) => (canLoop ? x - 1 : Math.max(x - 1, startIndex)));
@@ -1089,6 +1126,7 @@ function DesktopCarousel({ title, subtitle, products, isMember, userId }) {
               onRequireMembership={() => (window.location.href = "/bog")}
               widthPct={widthPct}
               gutterPx={gutterPx}
+               onHoverChange={handleCardHoverChange} 
             />
           ))}
         </div>

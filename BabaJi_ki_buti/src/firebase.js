@@ -1,25 +1,55 @@
-// Import the functions you need from the SDKs you need
+// src/firebase.js
 import { initializeApp } from "firebase/app";
 import { getAuth, RecaptchaVerifier } from "firebase/auth";
-// TODO: Add SDKs for Firebase products that you want to use
-// https://firebase.google.com/docs/web/setup#available-libraries
 
-// Your web app's Firebase configuration
-// For Firebase JS SDK v7.20.0 and later, measurementId is optional
 const firebaseConfig = {
-  apiKey: "AIzaSyDDEDxDSeRnwE6-fnNvgwIRal-2JLQrNY0",
-  authDomain: "babajikibuti-3f824.firebaseapp.com",
-  projectId: "babajikibuti-3f824",
-  storageBucket: "babajikibuti-3f824.firebasestorage.app",
-  messagingSenderId: "466342353558",
-  appId: "1:466342353558:web:0ce36a7c9b782918fc80b7",
-  measurementId: "G-STWJ7ZZV58"
+  apiKey: "AIzaSyAxWQTJF2_RCK8ogwF18v_elrG9ppdfkX4",
+  authDomain: "api-sms-aa036.firebaseapp.com",
+  projectId: "api-sms-aa036",
+  storageBucket: "api-sms-aa036.firebasestorage.app",
+  messagingSenderId: "377384007018",
+  appId: "1:377384007018:web:18586cd042b92c73ff6113",
+  measurementId: "G-LRGGEMEG4G",
 };
 
 // Initialize Firebase
 const app = initializeApp(firebaseConfig);
 
 const auth = getAuth(app);
-auth.languageCode = "en"; // or "hi" etc.
+auth.languageCode = "en";
 
-export { app, auth, RecaptchaVerifier };
+// ❌ IMPORTANT: we REMOVE appVerificationDisabledForTesting – it breaks captcha here
+
+// Helper to create invisible reCAPTCHA
+export const getOrCreateRecaptcha = () => {
+  if (!window.recaptchaVerifier) {
+    window.recaptchaVerifier = new RecaptchaVerifier(
+      auth,                 // 1) auth
+      "recaptcha-container",// 2) container id (matches div in LoginPage)
+      {
+        size: "invisible",
+        callback: () => {
+          // Called when reCAPTCHA is solved
+          console.log("reCAPTCHA solved");
+        },
+        "expired-callback": () => {
+          console.warn("reCAPTCHA expired");
+        },
+      }
+    );
+
+    // Optional: render once for debug
+    window.recaptchaVerifier
+      .render()
+      .then((widgetId) => {
+        console.log("reCAPTCHA widget rendered:", widgetId);
+      })
+      .catch((err) => {
+        console.error("reCAPTCHA render failed:", err);
+      });
+  }
+
+  return window.recaptchaVerifier;
+};
+
+export { app, auth };

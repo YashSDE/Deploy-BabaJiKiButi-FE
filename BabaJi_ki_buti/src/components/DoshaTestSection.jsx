@@ -587,8 +587,8 @@ export default function DoshaTest() {
                 <div className="pb-2 text-sm text-gray-600">{L(STR.pricePerMonth)}</div>
               </div>
               <button
-                onClick={() => console.log('Subscribe: Basic monthly')}
-                className="mt-6 w-full rounded-xl bg-[#7b5e57] px-5 py-3 font-semibold text-white hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-[#7b5e57]/50 transition"
+                onClick={()=>window.location.href='/subscribe'}
+                className="mt-6 w-full rounded-xl bg-[#7b5e57] px-5 py-3 font-semibold text-white hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-[#7b5e57]/50 transition cursor-pointer"
               >
                 {L(STR.startPlus)}
               </button>
@@ -729,7 +729,7 @@ export default function DoshaTest() {
 
         {/* Body */}
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12">
-          <div className="grid lg:grid-cols-2 gap-8 lg:gap-12">
+          <div className="flex flex-col-reverse lg:grid lg:grid-cols-2 gap-8 lg:gap-12">
             {/* Left content */}
             <motion.div variants={containerStagger} initial="hidden" animate="visible" className="space-y-6">
               <motion.h2 className="text-3xl md:text-5xl font-extrabold text-gray-900 leading-tight" variants={itemFade}>

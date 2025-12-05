@@ -115,5 +115,4 @@ const VideoPinSection = () => {
     </section>
   );
 };
-
 export default VideoPinSection;

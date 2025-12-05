@@ -1,44 +1,67 @@
-// src/utils/invoicePdf.js
+// src/utils/professionalInvoicePdf.js
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import QRCode from "qrcode";
 
-/** Helpers */
-const inr = (n) => {
-  const v = Number(n || 0);
-  return `₹ ${v.toFixed(2)}`;
+/** Format INR currency */
+const formatINR = (amount) => {
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  }).format(Number(amount || 0));
 };
-const gstSplit = (sellerState, shipState) =>
-  (sellerState || "").toUpperCase() === (shipState || "").toUpperCase()
-    ? "CGST_SGST"
-    : "IGST";
+
+/** Convert number to words (Indian numbering system) */
+function numberToWordsIndian(num) {
+  num = Math.round(Number(num || 0));
+  if (num === 0) return "Zero Rupees Only";
+
+  const ones = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
+    "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", 
+    "Eighteen", "Nineteen"];
+  const tens = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
+
+  const twoDigits = (n) => {
+    if (n < 20) return ones[n];
+    return tens[Math.floor(n / 10)] + (n % 10 ? " " + ones[n % 10] : "");
+  };
+
+  const threeDigits = (n) => {
+    const h = Math.floor(n / 100);
+    const rest = n % 100;
+    let str = h ? ones[h] + " Hundred" : "";
+    if (rest) str += (str ? " " : "") + twoDigits(rest);
+    return str;
+  };
+
+  let result = "";
+  const crore = Math.floor(num / 10000000);
+  num %= 10000000;
+  if (crore) result += threeDigits(crore) + " Crore";
+
+  const lakh = Math.floor(num / 100000);
+  num %= 100000;
+  if (lakh) result += (result ? " " : "") + threeDigits(lakh) + " Lakh";
+
+  const thousand = Math.floor(num / 1000);
+  num %= 1000;
+  if (thousand) result += (result ? " " : "") + threeDigits(thousand) + " Thousand";
+
+  if (num) result += (result ? " " : "") + threeDigits(num);
+  return result + " Rupees Only";
+}
+
+/** Determine GST type based on state codes */
+function determineGSTType(sellerState, buyerState) {
+  if (!sellerState || !buyerState) return "IGST";
+  return sellerState.toUpperCase() === buyerState.toUpperCase() ? "CGST_SGST" : "IGST";
+}
 
 /**
- * Build a Flipkart-style invoice PDF and download it.
- *
- * @param {Object} ctx
- *  - order: {
- *      id, orderNumber, placedAt, invoiceNo?, invoiceDate?,
- *      items: [{
- *        name, qty, quantity, price, sellingPrice, mrp, originalPrice,
- *        fsn?, hsn?, hsnCode?, warranty?, gstRate?
- *      }],
- *      paymentMethod?, trackingId?, shipping?  // optional
- *    }
- *  - address: {name, address/line1, line2, locality, city, state, pincode/pinCode, phone}
- *  - totals: { listing, special, fees, totalAmount }
- *  - seller: {
- *      name, gstin, pan, cin, stateCode,
- *      fromAddressLines: string[], addressLines: string[]
- *    }
- *  - options?: {
- *      defaultGstPct?: number,
- *      brandName?: string,
- *      brandLogoBase64?: string,                 // optional top-left brand
- *      thankYouBase64?: string,                  // optional bottom-right badge
- *      signatureBase64?: string,                 // optional sign image
- *      filenamePrefix?: string                   // default "Invoice_"
- *    }
+ * Generate Professional Tax Invoice PDF
+ * @param {Object} config - Invoice configuration
  */
 export async function buildFlipkartInvoice({
   order,
@@ -51,296 +74,420 @@ export async function buildFlipkartInvoice({
     cin: "U52100HR2010PTC068415",
     stateCode: "HR",
     addressLines: [
-      "Regd. office: Rectangle No. 06, Rectangle No. 08 and Rectangle No. 13, Village- Khaliqpur, Tehsil- Bahli,",
-      "District- Jhajjar/F.C- FarukhNagar, Jhajjar, Haryana - 124103, IN-HR."
+      "Regd. Office: Rectangle No. 06, Rectangle No. 08 and Rectangle No. 13",
+      "Village- Khaliqpur, Tehsil- Bahli, District- Jhajjar",
+      "Faridnagar, Jhajjar, Haryana - 124103, IN-HR"
     ],
     fromAddressLines: [
-      "Ship-from Address: Rectangle No. 08, ..., Jhajjar, Haryana - 124103, IN-HR."
+      "Ship-from: Rectangle No. 08, District-Jhajjar",
+      "Haryana - 124103, IN-HR"
     ],
+    phone: "+91-XXXXXXXXXX",
+    email: "support@techconnect.com"
   },
-  options = {}
+  options = {
+    defaultGstRate: 18,
+    showSignature: true,
+    logoBase64: null,
+    brandName: "Tech-Connect"
+  }
 }) {
-  const {
-    defaultGstPct = 18,
-    brandName = "Babaji Ki Buti",
-    brandLogoBase64 = null, // optional
-    thankYouBase64 = null,  // optional
-    signatureBase64 = null, // optional
-    filenamePrefix = "Invoice_",
-  } = options;
+  const doc = new jsPDF({ unit: "pt", format: "a4" });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const margin = 40;
+  const contentWidth = pageWidth - (margin * 2);
 
   const ship = address || order?.shipping || {};
-  const taxMode = gstSplit(seller.stateCode, ship.state);
-  const doc = new jsPDF({ unit: "pt", format: "a4" });
+  const gstType = determineGSTType(seller.stateCode, ship?.state);
+  const defaultGstRate = options.defaultGstRate || 18;
 
-  // page metrics
-  const W = doc.internal.pageSize.getWidth();
-  const H = doc.internal.pageSize.getHeight();
-  const M = 36;
-
-  // ---------- Title ----------
-  doc.setFont("helvetica", "bold").setFontSize(14);
-  doc.text("Tax Invoice", W / 2, M + 6, { align: "center" });
-
-  // ---------- Seller header (left) ----------
-  let y = M + 24;
-  doc.setFont("helvetica", "bold").setFontSize(9);
-  doc.text(`Sold By: ${seller.name}`, M, y);
-  y += 12;
-  doc.setFont("helvetica", "normal");
-  const leftLines = [
-    ...(seller.fromAddressLines || []),
-    `GSTIN : ${seller.gstin}`
-  ];
-  leftLines.forEach((t) => {
-    doc.text(String(t), M, y);
-    y += 12;
-  });
-
-  // Optional brand logo (top-left)
-  if (brandLogoBase64) {
-    try {
-      doc.addImage(brandLogoBase64, "PNG", M, M - 6, 90, 26);
-    } catch {}
-  }
-
-  // ---------- QR + Invoice box (right) ----------
-  const qrBoxW = 170, qrBoxH = 70;
-  const qrX = W - M - qrBoxW;
-  const qrY = M + 10;
-  doc.roundedRect(qrX, qrY, qrBoxW, qrBoxH, 6, 6);
-
-  // Build QR text
+  // Generate QR Code
   let qrDataUrl = null;
   try {
-    const qrText =
-      `Invoice:${order?.invoiceNo || order?.orderNumber || order?.id}\n` +
-      `Order:${order?.orderNumber || order?.id}\n` +
-      `Total:${totals?.totalAmount}`;
-    qrDataUrl = await QRCode.toDataURL(qrText, { margin: 0, width: 120 });
-  } catch {}
-
-  if (qrDataUrl) doc.addImage(qrDataUrl, "PNG", qrX + 10, qrY + 10, 50, 50);
-
-  doc.setFont("helvetica", "bold").setFontSize(9);
-  doc.text("Invoice Number #", qrX + 72, qrY + 26);
-  doc.setFont("helvetica", "normal");
-  const invNum =
-    order?.invoiceNo ||
-    `FAC7X${String(order?.id ?? order?.orderNumber ?? "0").replace(/\D/g, "").slice(-8).padStart(8, "0")}`;
-  doc.text(String(invNum), qrX + 72, qrY + 44);
-
-  // ---------- Meta 3-column table ----------
-  const metaStartY = Math.max(y + 8, qrY + qrBoxH + 10);
-  const metaCols = [
-    {
-      k: "order",
-      content:
-        `Order ID:\n${order?.orderNumber || order?.id}\n\n` +
-        `Order Date:\n${order?.placedAt ? new Date(order.placedAt).toLocaleDateString() : "-"}\n\n` +
-        `Invoice Date:\n${order?.invoiceDate ? new Date(order.invoiceDate).toLocaleDateString() : new Date().toLocaleDateString()}\n\n` +
-        `PAN: ${seller.pan}\nCIN: ${seller.cin}`
-    },
-    {
-      k: "bill",
-      content:
-        `Bill To\n` +
-        `${ship?.name || "-"}\n` +
-        `${(ship?.address || ship?.line1 || "")} ${(ship?.line2 || "")}\n` +
-        `${[ship?.locality, ship?.city, ship?.state, ship?.pincode || ship?.pinCode].filter(Boolean).join(", ")}\n` +
-        `Phone: ${ship?.phone || ship?.mobile || "-"}`
-    },
-    {
-      k: "ship",
-      content:
-        `Ship To\n` +
-        `${ship?.name || "-"}\n` +
-        `${(ship?.address || ship?.line1 || "")} ${(ship?.line2 || "")}\n` +
-        `${[ship?.locality, ship?.city, ship?.state, ship?.pincode || ship?.pinCode].filter(Boolean).join(", ")}\n` +
-        `Phone: ${ship?.phone || ship?.mobile || "-"}\n\n` +
-        `*Keep this invoice and manufacturer box for warranty purposes.`
-    }
-  ];
-
-  autoTable(doc, {
-    startY: metaStartY,
-    theme: "grid",
-    styles: { fontSize: 9, cellPadding: 6, lineWidth: 0.2 },
-    headStyles: { fillColor: [245, 245, 245], textColor: 0 },
-    body: [[
-      { content: metaCols[0].content },
-      { content: metaCols[1].content },
-      { content: metaCols[2].content }
-    ]],
-    columnStyles: {
-      0: { cellWidth: 190 },
-      1: { cellWidth: 210 },
-      2: { cellWidth: 190 },
-    }
-  });
-
-  // "Total items: n" label
-  const itemsStartY = (doc.lastAutoTable?.finalY || metaStartY) + 12;
-  doc.setFont("helvetica", "bold").setFontSize(9);
-  doc.text(`Total items: ${order?.items?.length || 0}`, M, itemsStartY - 6);
-
-  // ---------- Items table ----------
-  const rows = [];
-  const pct = (it) => Number(it?.gstRate ?? defaultGstPct);
-  const pctF = (it) => `${pct(it)}%`;
-
-  (order?.items || []).forEach((it) => {
-    const qty = Number(it.qty ?? it.quantity ?? 1);
-    const rate = Number(it.sellingPrice ?? it.price ?? 0);
-    const mrp  = Number(it.originalPrice ?? it.mrp ?? it.mrpPrice ?? rate);
-    const gross = rate * qty; // tax-inclusive
-    const discount = Math.max(0, (mrp - rate) * qty);
-    const taxable = +(gross / (1 + pct(it)/100)).toFixed(2);
-    const tax = +(gross - taxable).toFixed(2);
-
-    const productCol = [
-      it.productType || "Product",
-      it.fsn ? `FSN: ${it.fsn}` : null,
-      it.hsn ? `HSN/SAC: ${it.hsn}` : (it.hsnCode ? `HSN/SAC: ${it.hsnCode}` : null)
-    ].filter(Boolean).join("\n");
-
-    const titleCol = [
-      it.name || "Item",
-      it.warranty ? `Warranty: ${it.warranty}` : null,
-      `IGST: ${pctF(it)}`
-    ].filter(Boolean).join("\n");
-
-    rows.push([
-      { content: productCol },
-      { content: titleCol },
-      { content: String(qty), styles: { halign: "right" } },
-      { content: inr(gross), styles: { halign: "right" } },
-      { content: inr(discount), styles: { halign: "right" } },
-      { content: inr(taxable), styles: { halign: "right" } },
-      taxMode === "IGST"
-        ? { content: inr(tax), styles: { halign: "right" } }
-        : { content: `${inr(tax/2)} + ${inr(tax/2)}`, styles: { halign: "right" } },
-      { content: inr(gross), styles: { halign: "right" } },
-    ]);
-  });
-
-  // Shipping row (if any)
-  const shippingCharge = Number(totals?.fees || 0) > 0 ? Number(totals.fees) : 0;
-  if (shippingCharge) {
-    rows.push([
-      { content: "—" },
-      { content: "Shipping And Handling Charges" },
-      { content: "1", styles: { halign: "right" } },
-      { content: inr(Math.abs(shippingCharge)), styles: { halign: "right" } },
-      { content: inr(0), styles: { halign: "right" } },
-      { content: inr(0), styles: { halign: "right" } },
-      taxMode === "IGST"
-        ? { content: inr(0), styles: { halign: "right" } }
-        : { content: `${inr(0)} + ${inr(0)}`, styles: { halign: "right" } },
-      { content: inr(Math.abs(shippingCharge)), styles: { halign: "right" } },
-    ]);
+    const qrPayload = `Invoice: ${order?.invoiceNo || order?.orderNumber}
+Order: ${order?.orderNumber || order?.id}
+Amount: ${formatINR(totals?.totalAmount)}
+Date: ${order?.invoiceDate || new Date().toLocaleDateString('en-IN')}`;
+    qrDataUrl = await QRCode.toDataURL(qrPayload, { margin: 1, width: 150 });
+  } catch (error) {
+    console.warn("QR generation failed:", error);
   }
 
+  /* ==================== HEADER SECTION ==================== */
+  let yPos = margin;
+
+  // Company Logo/Name
+  doc.setFillColor(41, 128, 185);
+  doc.rect(margin, yPos, contentWidth, 60, 'F');
+  
+  doc.setTextColor(255, 255, 255);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(24);
+  doc.text(seller.name.toUpperCase(), margin + 15, yPos + 35);
+  
+  doc.setFontSize(10);
+  doc.setFont("helvetica", "normal");
+  doc.text("Billing Made Easier", margin + 15, yPos + 50);
+
+  yPos += 75;
+
+  /* ==================== TAX INVOICE TITLE ==================== */
+  doc.setFillColor(245, 245, 245);
+  doc.rect(margin, yPos, contentWidth, 40, 'F');
+  
+  doc.setTextColor(0, 0, 0);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(18);
+  doc.text("TAX INVOICE", pageWidth / 2, yPos + 25, { align: "center" });
+  
+  doc.setFontSize(9);
+  doc.setFont("helvetica", "normal");
+  doc.text("Original for Recipient", pageWidth - margin - 5, yPos + 12, { align: "right" });
+  
+  const invoiceNumber = order?.invoiceNo || `INV-${String(order?.id || '').padStart(8, '0')}`;
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(12);
+  doc.text(invoiceNumber, pageWidth - margin - 5, yPos + 32, { align: "right" });
+
+  yPos += 55;
+
+  /* ==================== SELLER & INVOICE DETAILS ==================== */
   autoTable(doc, {
-    startY: itemsStartY,
-    theme: "grid",
-    styles: { fontSize: 9, cellPadding: 6, lineWidth: 0.2 },
-    headStyles: { fillColor: [245, 245, 245], textColor: 0 },
-    head: [[
-      "Product",
-      "Title",
-      "Qty",
-      "Gross\nAmount ₹",
-      "Discounts\n/Coupons ₹",
-      "Taxable\nValue ₹",
-      taxMode === "IGST" ? "IGST ₹" : "CGST + SGST ₹",
-      "Total ₹",
-    ]],
-    body: rows,
+    startY: yPos,
+    margin: { left: margin, right: margin },
+    theme: 'grid',
+    styles: { 
+      fontSize: 9, 
+      cellPadding: 8,
+      lineColor: [200, 200, 200],
+      lineWidth: 0.5
+    },
+    headStyles: { 
+      fillColor: [52, 73, 94],
+      textColor: 255,
+      fontStyle: 'bold',
+      halign: 'left'
+    },
     columnStyles: {
-      0: { cellWidth: 90 },
-      1: { cellWidth: 260 },
-      2: { cellWidth: 40, halign: "right" },
-      3: { cellWidth: 80, halign: "right" },
-      4: { cellWidth: 90, halign: "right" },
-      5: { cellWidth: 80, halign: "right" },
-      6: { cellWidth: 90, halign: "right" },
-      7: { cellWidth: 80, halign: "right" },
+      0: { cellWidth: contentWidth * 0.48 },
+      1: { cellWidth: contentWidth * 0.52 }
+    },
+    body: [
+      [
+        {
+          content: `SOLD BY:\n${seller.name}\n${seller.addressLines.join('\n')}\n\nGSTIN: ${seller.gstin}\nPAN: ${seller.pan}\nCIN: ${seller.cin}`,
+          styles: { fontStyle: 'bold', fontSize: 9 }
+        },
+        {
+          content: `INVOICE DETAILS:\n\nInvoice Date: ${order?.invoiceDate ? new Date(order.invoiceDate).toLocaleDateString('en-IN') : new Date().toLocaleDateString('en-IN')}\n\nOrder ID: ${order?.orderNumber || order?.id}\n\nOrder Date: ${order?.placedAt ? new Date(order.placedAt).toLocaleDateString('en-IN') : '-'}\n\nPlace of Supply: ${ship?.state || '-'}`,
+          styles: { fontSize: 9 }
+        }
+      ]
+    ]
+  });
+
+  yPos = doc.lastAutoTable.finalY + 15;
+
+  /* ==================== BILLING & SHIPPING ADDRESS ==================== */
+  autoTable(doc, {
+    startY: yPos,
+    margin: { left: margin, right: margin },
+    theme: 'grid',
+    styles: { 
+      fontSize: 9, 
+      cellPadding: 8,
+      lineColor: [200, 200, 200],
+      lineWidth: 0.5
+    },
+    headStyles: { 
+      fillColor: [52, 73, 94],
+      textColor: 255,
+      fontStyle: 'bold'
+    },
+    head: [['BILL TO', 'SHIP TO']],
+    columnStyles: {
+      0: { cellWidth: contentWidth * 0.5 },
+      1: { cellWidth: contentWidth * 0.5 }
+    },
+    body: [
+      [
+        `${ship?.name || '-'}\n${ship?.address || ship?.line1 || ''} ${ship?.line2 || ''}\n${[ship?.locality, ship?.city, ship?.state, ship?.pincode || ship?.pinCode].filter(Boolean).join(', ')}\n\nPhone: ${ship?.phone || ship?.mobile || '-'}`,
+        `${ship?.name || '-'}\n${ship?.address || ship?.line1 || ''} ${ship?.line2 || ''}\n${[ship?.locality, ship?.city, ship?.state, ship?.pincode || ship?.pinCode].filter(Boolean).join(', ')}\n\nPhone: ${ship?.phone || ship?.mobile || '-'}\n\n* Keep this invoice and manufacturer box for warranty`
+      ]
+    ]
+  });
+
+  yPos = doc.lastAutoTable.finalY + 20;
+
+  /* ==================== ITEMS TABLE ==================== */
+  const itemRows = [];
+  let subtotalTaxable = 0;
+  let subtotalTax = 0;
+  let subtotalAmount = 0;
+
+  (order?.items || []).forEach((item, index) => {
+    const qty = Number(item.qty || item.quantity || 1);
+    const price = Number(item.sellingPrice || item.price || 0);
+    const mrp = Number(item.originalPrice || item.mrp || item.mrpPrice || price);
+    const gstRate = Number(item.gstRate || defaultGstRate);
+    
+    const grossAmount = price * qty;
+    const discount = Math.max(0, (mrp - price) * qty);
+    const taxableValue = Number((grossAmount / (1 + gstRate / 100)).toFixed(2));
+    const taxAmount = Number((grossAmount - taxableValue).toFixed(2));
+    
+    subtotalTaxable += taxableValue;
+    subtotalTax += taxAmount;
+    subtotalAmount += grossAmount;
+
+    const itemDescription = [
+      item.name || 'Product',
+      item.fsn ? `FSN: ${item.fsn}` : '',
+      item.hsn || item.hsnCode ? `HSN/SAC: ${item.hsn || item.hsnCode}` : '',
+      item.warranty ? `Warranty: ${item.warranty}` : '',
+      `${gstType === 'IGST' ? 'IGST' : 'GST'} Rate: ${gstRate}%`
+    ].filter(Boolean).join('\n');
+
+    itemRows.push([
+      { content: String(index + 1), styles: { halign: 'center' } },
+      { content: itemDescription },
+      { content: item.hsn || item.hsnCode || '-', styles: { halign: 'center' } },
+      { content: String(qty), styles: { halign: 'center' } },
+      { content: formatINR(price), styles: { halign: 'right' } },
+      { content: formatINR(grossAmount), styles: { halign: 'right' } },
+      { content: formatINR(discount), styles: { halign: 'right' } },
+      { content: formatINR(taxableValue), styles: { halign: 'right' } },
+      gstType === 'IGST'
+        ? { content: formatINR(taxAmount), styles: { halign: 'right' } }
+        : { content: `${formatINR(taxAmount / 2)}\n${formatINR(taxAmount / 2)}`, styles: { halign: 'right', fontSize: 8 } },
+      { content: formatINR(grossAmount), styles: { halign: 'right', fontStyle: 'bold' } }
+    ]);
+  });
+
+  // Add shipping if applicable
+  const shippingCharge = Number(totals?.fees || 0);
+  if (shippingCharge > 0) {
+    itemRows.push([
+      { content: String(itemRows.length + 1), styles: { halign: 'center' } },
+      { content: 'Shipping and Handling Charges' },
+      { content: '-', styles: { halign: 'center' } },
+      { content: '1', styles: { halign: 'center' } },
+      { content: formatINR(shippingCharge), styles: { halign: 'right' } },
+      { content: formatINR(shippingCharge), styles: { halign: 'right' } },
+      { content: formatINR(0), styles: { halign: 'right' } },
+      { content: formatINR(shippingCharge), styles: { halign: 'right' } },
+      { content: formatINR(0), styles: { halign: 'right' } },
+      { content: formatINR(shippingCharge), styles: { halign: 'right', fontStyle: 'bold' } }
+    ]);
+    subtotalAmount += shippingCharge;
+    subtotalTaxable += shippingCharge;
+  }
+
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(10);
+  doc.text(`Total Items: ${order?.items?.length || 0}`, margin, yPos);
+  yPos += 8;
+
+  autoTable(doc, {
+    startY: yPos,
+    margin: { left: margin, right: margin },
+    theme: 'grid',
+    styles: { 
+      fontSize: 8, 
+      cellPadding: 5,
+      lineColor: [200, 200, 200],
+      lineWidth: 0.5
+    },
+    headStyles: { 
+      fillColor: [52, 73, 94],
+      textColor: 255,
+      fontStyle: 'bold',
+      halign: 'center',
+      fontSize: 8
+    },
+    head: [[
+      'S.No',
+      'Item Description',
+      'HSN/SAC',
+      'Qty',
+      'Unit Price',
+      'Gross Amount',
+      'Discount/Coupon',
+      'Taxable Value',
+      gstType === 'IGST' ? 'IGST' : 'CGST/SGST',
+      'Total Amount'
+    ]],
+    body: itemRows,
+    columnStyles: {
+      0: { cellWidth: 30 },
+      1: { cellWidth: 140 },
+      2: { cellWidth: 50 },
+      3: { cellWidth: 35 },
+      4: { cellWidth: 60 },
+      5: { cellWidth: 65 },
+      6: { cellWidth: 65 },
+      7: { cellWidth: 65 },
+      8: { cellWidth: 60 },
+      9: { cellWidth: 70 }
     }
   });
 
-  // ---------- Totals strip (plain) ----------
-  const totalsY = (doc.lastAutoTable?.finalY || itemsStartY) + 10;
-  const totalQty = (order?.items || []).reduce((a, i) => a + Number(i.qty ?? i.quantity ?? 1), 0);
-  const grossSum = (order?.items || []).reduce((s, i) => s + (Number(i.sellingPrice ?? i.price ?? 0) * Number(i.qty ?? i.quantity ?? 1)), 0) + Math.max(shippingCharge, 0);
-  const discountSum = (order?.items || []).reduce((s, i) => {
-    const qty = Number(i.qty ?? i.quantity ?? 1);
-    const mrp = Number(i.originalPrice ?? i.mrp ?? i.mrpPrice ?? Number(i.sellingPrice ?? i.price ?? 0));
-    const rate = Number(i.sellingPrice ?? i.price ?? 0);
-    return s + Math.max(0, (mrp - rate) * qty);
+  yPos = doc.lastAutoTable.finalY + 10;
+
+  /* ==================== TOTALS ROW ==================== */
+  const totalQty = (order?.items || []).reduce((sum, item) => sum + Number(item.qty || item.quantity || 1), 0);
+  const totalDiscount = (order?.items || []).reduce((sum, item) => {
+    const qty = Number(item.qty || item.quantity || 1);
+    const mrp = Number(item.originalPrice || item.mrp || item.mrpPrice || item.price || 0);
+    const price = Number(item.sellingPrice || item.price || 0);
+    return sum + Math.max(0, (mrp - price) * qty);
   }, 0);
 
   autoTable(doc, {
-    startY: totalsY,
-    theme: "plain",
-    styles: { fontSize: 10, cellPadding: 6 },
+    startY: yPos,
+    margin: { left: margin, right: margin },
+    theme: 'plain',
+    styles: { 
+      fontSize: 9, 
+      cellPadding: 5,
+      fontStyle: 'bold'
+    },
     body: [[
-      { content: "Total", styles: { fontStyle: "bold" } },
-      { content: String(totalQty), styles: { halign: "right", fontStyle: "bold" } },
-      { content: inr(grossSum), styles: { halign: "right", fontStyle: "bold" } },
-      { content: inr(discountSum), styles: { halign: "right", fontStyle: "bold" } },
-      { content: "", styles: { halign: "right" } },
-      { content: "", styles: { halign: "right" } },
-      { content: inr(Number(totals?.totalAmount || 0)), styles: { halign: "right", fontStyle: "bold" } },
+      { content: 'TOTAL', styles: { halign: 'left' } },
+      '',
+      '',
+      { content: String(totalQty), styles: { halign: 'center' } },
+      '',
+      { content: formatINR(subtotalAmount + totalDiscount), styles: { halign: 'right' } },
+      { content: formatINR(totalDiscount), styles: { halign: 'right' } },
+      { content: formatINR(subtotalTaxable), styles: { halign: 'right' } },
+      { content: formatINR(subtotalTax), styles: { halign: 'right' } },
+      { content: formatINR(totals?.totalAmount || 0), styles: { halign: 'right' } }
     ]],
     columnStyles: {
-      0: { cellWidth: 350 },
-      1: { cellWidth: 40 },
-      2: { cellWidth: 80 },
-      3: { cellWidth: 90 },
-      4: { cellWidth: 80 },
-      5: { cellWidth: 90 },
-      6: { cellWidth: 80 },
+      0: { cellWidth: 170 },
+      1: { cellWidth: 50 },
+      2: { cellWidth: 35 },
+      3: { cellWidth: 60 },
+      4: { cellWidth: 65 },
+      5: { cellWidth: 65 },
+      6: { cellWidth: 65 },
+      7: { cellWidth: 60 },
+      8: { cellWidth: 70 }
     }
   });
 
-  // ---------- Grand Total box (right) ----------
-  const boxY = (doc.lastAutoTable?.finalY || totalsY) + 16;
-  const boxX = W - M - 220;
-  doc.setFont("helvetica", "bold").setFontSize(12);
-  doc.text("Grand Total", boxX, boxY);
-  doc.setFont("helvetica", "bold").setFontSize(14);
-  doc.text(inr(Number(totals?.totalAmount || 0)), boxX + 140, boxY, { align: "right" });
+  yPos = doc.lastAutoTable.finalY + 20;
 
-  // Seller & Signature
-  const signY = boxY + 28;
-  doc.setFont("helvetica", "normal").setFontSize(10);
-  doc.text(seller.name, boxX, signY);
-  if (signatureBase64) {
-    try { doc.addImage(signatureBase64, "PNG", boxX, signY + 4, 120, 40); } catch {}
+  /* ==================== GRAND TOTAL & AMOUNT IN WORDS ==================== */
+  if (yPos + 120 > pageHeight - 100) {
+    doc.addPage();
+    yPos = margin + 20;
   }
-  doc.text("Authorized Signatory", boxX, signY + 56);
 
-  // ---------- Footer ----------
-  const footTop = H - 80;
-  doc.setDrawColor(210);
-  doc.line(M, footTop, W - M, footTop);
+  // Grand Total Box
+  doc.setFillColor(52, 73, 94);
+  doc.rect(pageWidth - margin - 220, yPos, 220, 50, 'F');
+  
+  doc.setTextColor(255, 255, 255);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(12);
+  doc.text("GRAND TOTAL", pageWidth - margin - 210, yPos + 20);
+  doc.setFontSize(16);
+  doc.text(formatINR(totals?.totalAmount || 0), pageWidth - margin - 10, yPos + 42, { align: 'right' });
 
-  const policy = [
-    "Returns Policy: In case you need to return, please do so with the original Brand box/price tag, original packing and invoice.",
-    "The goods sold are intended for end user consumption and not for re-sale."
+  // Amount in Words
+  doc.setTextColor(0, 0, 0);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(9);
+  yPos += 65;
+  doc.text("Amount in Words:", margin, yPos);
+  doc.setFont("helvetica", "normal");
+  const amountWords = numberToWordsIndian(totals?.totalAmount || 0);
+  const wrappedWords = doc.splitTextToSize(amountWords, contentWidth - 100);
+  doc.text(wrappedWords, margin, yPos + 15);
+
+  yPos += 40;
+
+  /* ==================== BANK & SIGNATURE SECTION ==================== */
+  if (yPos + 100 > pageHeight - 80) {
+    doc.addPage();
+    yPos = margin + 20;
+  }
+
+  autoTable(doc, {
+    startY: yPos,
+    margin: { left: margin, right: margin },
+    theme: 'grid',
+    styles: { 
+      fontSize: 8, 
+      cellPadding: 8,
+      lineColor: [200, 200, 200],
+      lineWidth: 0.5
+    },
+    columnStyles: {
+      0: { cellWidth: contentWidth * 0.5 },
+      1: { cellWidth: contentWidth * 0.5 }
+    },
+    body: [
+      [
+        {
+          content: `BANK DETAILS:\n\nAccount Holder: ${seller.name}\nBank Name: [Your Bank Name]\nAccount No.: [Account Number]\nIFSC Code: [IFSC Code]\nBranch: [Branch Name]`,
+          styles: { fontStyle: 'bold' }
+        },
+        {
+          content: qrDataUrl 
+            ? { image: qrDataUrl, width: 80, height: 80 }
+            : 'QR Code\nFor Digital Verification',
+          styles: { halign: 'center', valign: 'middle' }
+        }
+      ]
+    ]
+  });
+
+  yPos = doc.lastAutoTable.finalY + 50;
+
+  // Authorized Signature
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9);
+  doc.text("For " + seller.name, pageWidth - margin - 150, yPos);
+  
+  if (options.showSignature && options.signatureBase64) {
+    doc.addImage(options.signatureBase64, 'PNG', pageWidth - margin - 150, yPos + 5, 120, 40);
+    yPos += 55;
+  } else {
+    yPos += 35;
+  }
+  
+  doc.setFont("helvetica", "bold");
+  doc.text("Authorized Signatory", pageWidth - margin - 150, yPos);
+
+  /* ==================== FOOTER ==================== */
+  const footerY = pageHeight - 60;
+  doc.setDrawColor(200, 200, 200);
+  doc.line(margin, footerY - 5, pageWidth - margin, footerY - 5);
+  
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8);
+  doc.setTextColor(100, 100, 100);
+  
+  const footerText = [
+    "Terms & Conditions:",
+    "1. Goods once sold cannot be returned or exchanged.",
+    "2. Payment should be made to the mentioned account only.",
+    "3. The 30-day return policy is applicable to non-broken products only.",
+    "4. Subject to jurisdiction only."
   ];
-  doc.setFont("helvetica", "normal").setFontSize(9);
-  policy.forEach((t, i) => doc.text(t, M, footTop + 16 + i * 12));
+  
+  footerText.forEach((line, i) => {
+    doc.text(line, margin, footerY + (i * 10));
+  });
 
-  const contact = `${brandName} • support@babajikibuti.com • https://www.babajikibuti.com/help`;
-  doc.text(contact, M, H - 28);
+  doc.setFont("helvetica", "italic");
+  doc.text(`Contact: ${seller.email} | ${seller.phone}`, pageWidth / 2, footerY + 45, { align: 'center' });
 
-  // Optional “Thank You” badge (bottom-right)
-  if (thankYouBase64) {
-    try { doc.addImage(thankYouBase64, "PNG", W - M - 120, H - 90, 110, 40); } catch {}
-  }
-
-  const fname = `${filenamePrefix}${order?.invoiceNo || order?.orderNumber || order?.id}.pdf`;
-  doc.save(fname);
+  /* ==================== SAVE PDF ==================== */
+  const filename = `Invoice_${invoiceNumber}_${new Date().toISOString().split('T')[0]}.pdf`;
+  doc.save(filename);
 }

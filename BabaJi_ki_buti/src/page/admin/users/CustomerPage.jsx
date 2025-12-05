@@ -1,4 +1,4 @@
-import Users from "../../../components/(admin)/src/component/Users/Customers"
+import Users from "../../../components/(admin)/src/component/users/Customers"
 
 const CustomerPage = () => {
     return(

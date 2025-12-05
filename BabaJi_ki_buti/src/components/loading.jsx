@@ -1,52 +1,54 @@
 // src/components/Loading.jsx
-import React from "react";
+import React, { useEffect } from "react";
 
-export default function Loading({ label = "Loading..." }) {
+export default function Loading() {
+  useEffect(() => {
+    if (document.getElementById("uiverse-loader-style")) return;
+
+    const style = document.createElement("style");
+    style.id = "uiverse-loader-style";
+    style.innerHTML = `
+      .loading-backdrop {
+        position: fixed;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.2); /* dark transparent overlay */
+        display: grid;
+        place-items: center;
+        z-index: 1000;
+      }
+
+      /* Uiverse Loader */
+      .custom-loader {
+        width: 70px;
+        height: 70px;
+        background: #ffa01aff;
+        border-radius: 50%;
+        -webkit-mask: radial-gradient(circle 31px at 50% calc(100% + 13px), #000 95%, #0000) top 4px left 50%,
+          radial-gradient(circle 31px, #000 95%, #0000) center,
+          radial-gradient(circle 31px at 50% -13px, #000 95%, #0000) bottom 4px left 50%,
+          linear-gradient(#000 0 0);
+        -webkit-mask-composite: xor;
+        mask-composite: exclude;
+        -webkit-mask-repeat: no-repeat;
+        animation: cu10 1.5s infinite;
+      }
+
+      @keyframes cu10 {
+        0% { -webkit-mask-size: 0 18px, 0 18px, 0 18px, auto; }
+        16.67% { -webkit-mask-size: 100% 18px, 0 18px, 0 18px, auto; }
+        33.33% { -webkit-mask-size: 100% 18px, 100% 18px, 0 18px, auto; }
+        50% { -webkit-mask-size: 100% 18px, 100% 18px, 100% 18px, auto; }
+        66.67% { -webkit-mask-size: 0 18px, 100% 18px, 100% 18px, auto; }
+        83.33% { -webkit-mask-size: 0 18px, 0 18px, 100% 18px, auto; }
+        100% { -webkit-mask-size: 0 18px, 0 18px, 0 18px, auto; }
+      }
+    `;
+    document.head.appendChild(style);
+  }, []);
+
   return (
-    <div style={backdrop}>
-      <div style={box}>
-        <div style={spinner}></div>
-        <span>{label}</span>
-      </div>
+    <div className="loading-backdrop">
+      <div className="custom-loader"></div>
     </div>
   );
-}
-
-const backdrop = {
-  position: "fixed",
-  inset: 0,
-  background: "rgba(0,0,0,0.3)",
-  display: "grid",
-  placeItems: "center",
-  zIndex: 1000
-};
-
-const box = {
-  background: "#fff",
-  padding: "20px 28px",
-  borderRadius: "14px",
-  display: "flex",
-  alignItems: "center",
-  gap: "16px",
-  fontFamily: "system-ui, sans-serif",
-  fontWeight: "600",
-  fontSize: "18px"
-};
-
-// 🔥 Larger spinner
-const spinner = {
-  width: "36px",
-  height: "36px",
-  border: "4px solid #ddd",
-  borderTopColor: "#333",
-  borderRadius: "50%",
-  animation: "spin 0.8s linear infinite"
-};
-
-// inject keyframes
-if (typeof document !== "undefined" && !document.getElementById("spin-style")) {
-  const style = document.createElement("style");
-  style.id = "spin-style";
-  style.innerHTML = `@keyframes spin {to { transform: rotate(360deg); }}`;
-  document.head.appendChild(style);
 }

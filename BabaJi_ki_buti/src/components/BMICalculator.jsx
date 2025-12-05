@@ -301,8 +301,8 @@ const SubscriptionBand = ({ L }) => {
                 <div className="pb-2 text-sm text-gray-600">{L(STR.priceSuffix)}</div>
               </div>
               <button
-                onClick={() => console.log('Subscribe: Basic monthly')}
-                className="mt-6 w-full rounded-xl bg-[#7b5e57] px-5 py-3 font-semibold text-white hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-[#7b5e57]/50 transition"
+                onClick={()=>window.location.href='/subscribe'}
+                className="mt-6 w-full rounded-xl bg-[#7b5e57] px-5 py-3 font-semibold text-white hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-[#7b5e57]/50 transition cursor-pointer"
               >
                 {L(STR.ctaPlus)}
               </button>
@@ -408,7 +408,7 @@ function BMICalculator() {
   return (
     <div className="min-h-screen bg-gradient-to-br from-amber-50 via-orange-50 to-red-50 py-30 text-gray-900">
       <LangToggle />
-      <div className="container mx-auto px-4 py-8">
+      <div className="container mx-auto px-4 py-0">
         <div className="max-w-7xl mx-auto space-y-12">
           {/* Main Grid - Two Columns */}
           <div className="grid lg:grid-cols-2 gap-8">

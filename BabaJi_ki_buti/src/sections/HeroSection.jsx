@@ -142,7 +142,7 @@
           window.scrollTo({ top: 0, behavior: "smooth" });
           setTimeout(() => (window.location.href = c.path), 80);
         }}
-        className="relative min-w-[220px] max-w-[320px]
+        className="relative min-w-[220px] max-w-[320px] h-17
                    inline-flex items-center gap-4 rounded-2xl px-4 py-3
                    transition-transform duration-300 hover:-translate-y-1 hover:scale-[1.03]"
       >
@@ -322,7 +322,7 @@
         ctaText: "Shop Now",
         ctaHref: "/shop",
         media: {
-          desktopVideo: "/videos/hero-bg.mp4",
+          desktopVideo: "/videos/hero.mp4",
           desktopPoster: "/images/hero-desktop-poster.jpg", // optional; not shown unless <video> needs it
           desktopFallback: "/images/static-img.png",
           mobileImage: "/images/bg-mobile.png",
@@ -525,7 +525,7 @@
               src={hero.media.mobileImage}
               alt=""
               className="absolute bottom-20 w-full h-full object-cover pointer-events-none"
-              style={{ opacity: 0.999 }} // ensure its own layer
+              style={{ opacity: 0.999 }} 
             />
           )}
             

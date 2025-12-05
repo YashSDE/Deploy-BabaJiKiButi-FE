@@ -19,7 +19,7 @@ export default function AdminShell() {
       </aside>
 
       {/* Fixed Admin Header (sticks to the top, spans from sidebar to right edge) */}
-      <header className={`fixed top-0 right-0 z-30 ${sidebarOpen ? "left-54" : "left-20"} h-16 bg-white `}>
+      <header className={`fixed top-0 right-0 z-30 ${sidebarOpen ? "left-54" : "left-10"} h-16 bg-white `}>
         <div className="h-full">
           <AdminHeader sidebarOpen={sidebarOpen} setSidebarOpen={setSidebarOpen} />
         </div>

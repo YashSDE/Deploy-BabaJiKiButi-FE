@@ -22,13 +22,12 @@ import ContactPage from "./page/contact/ContactPage";
 import AboutPage from "./page/about/AboutPage";
 import SessionsPage from "./page/account/SessionsPage";
 import BMIPage from "./page/BMI/BMIPage";
-import NutrientPage from "./page/service/Nutrient/NutrientPage";
+import NutrientPage from "./page/service/nutrient/NutrientPage";
 import PanchkarmaPage from "./page/panchkarma/PanchkarmaPage";
 import OPDPage from "./page/OPD/OPDPage";
 import NaadiPage from "./page/naadi/NaadiPage";
 import RemediosPage from "./page/service/remedios/RemediosPage";
 import TherapyPage from "./page/service/therapy/TherapyPage";
-import BlogPage from "./page/blog/BlogPage";
 import CartSection from "./page/cart/CartPage";
 import PaymentPage from "./page/payment/paymentPage";
 import ThankYou from "./page/order/ThankYou";
@@ -55,36 +54,93 @@ import SubscriptionPage from "./page/admin/subscriptions/SubscriptionPage";
 import ReviewPage from "./page/admin/reviews/ReviewPage";
 import ReportPage from "./page/admin/reports/ReportPage";
 import ReferralLoyaltyPage from "./page/admin/referralloyalty/ReferralLoyaltyPage";
+import Subscribe from "./page/subscription/Subscribe";
 import AdminUserSubscriptionsHistoryPage from "./components/(admin)/src/component/subscriptions/AdminUserSubscriptionsHistoryPage";
+import { ScrollTrigger } from "gsap/all"; // ⬅️ ADD THIS
+import AdminProfilePage from "./page/admin/profile/AdminProfilePage";
+
+// App.jsx (top of file, after imports)
+function ScrollToTopOnRouteChange() {
+  const location = useLocation();
+
+  useEffect(() => {
+    // prevent browser from restoring old scroll positions
+    if ("scrollRestoration" in window.history) {
+      window.history.scrollRestoration = "manual";
+    }
+    // always jump to top on route change
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+  }, [location.pathname]);
+
+  return null;
+}
+
 
 const App = () => {
-  const [loading, setLoading] = useState(true);
   const location = useLocation();
   const isAdminRoute = location.pathname.startsWith("/admin");
-  const isHome = location.pathname === "/home";
-
+const isHome = location.pathname === "/home"; // ⬅️ ADD THIS
 
   const { me, loading: meLoading } = useMe();
   const userId = me?.id ?? null;
 
+  // 🔥 one global loader state
+  const [globalLoading, setGlobalLoading] = useState(true);
+
+  // 🔥 run loader on first load + on every route change
   useEffect(() => {
-    const timer = setTimeout(() => setLoading(false), 1500);
+    setGlobalLoading(true);
+
+    const timer = setTimeout(() => {
+      setGlobalLoading(false);
+    }, 800); // you can change the duration
+
     return () => clearTimeout(timer);
-  }, []);
+  }, [location.pathname]);
+
+  // 🔥 When the global loader hides, refresh all ScrollTriggers
+useEffect(() => {
+  if (!globalLoading) {
+    requestAnimationFrame(() => {
+      try {
+        ScrollTrigger.refresh();
+      } catch (e) {
+        console.warn("ScrollTrigger.refresh after loader failed", e);
+      }
+    });
+  }
+}, [globalLoading]);
+
+// 🔥 Also refresh whenever we land on home (/, /home)
+useEffect(() => {
+  if (isHome) {
+    requestAnimationFrame(() => {
+      try {
+        ScrollTrigger.refresh();
+      } catch (e) {
+        // silent
+      }
+    });
+  }
+}, [isHome]);
 
   if (meLoading) return <Loading label="Loading account..." />;
+  <ScrollToTopOnRouteChange />
+
 
   return (
     <>
       <Toaster reverseOrder={false} />
       <main>
-        {loading && <Loading label="Please wait..." />}
+        {/* Global loader on every page change */}
+        {globalLoading && <Loading label="Please wait..." />}
+
         {!isAdminRoute && <NavBar />}
 
         <Routes>
-         
-<Route path="/" element={<RootRedirect />} />
- <Route path="/home" element={<HomePage />} />
+
+          <Route path="/" element={<RootRedirect />} />
+          <Route path="/home" element={<HomePage />} />
 
 
           {/* Public */}
@@ -95,7 +151,7 @@ const App = () => {
           <Route path="/privacy" element={<PrivacySection />} />
           <Route path="/return" element={<ReturnRefundSection />} />
           <Route path="/contact" element={<ContactPage />} />
-          <Route path="/about" element={<AboutPage />} />
+          <Route path="/about" element={<AboutPage userId={userId} />} />
           <Route path="/bmi" element={<BMIPage />} />
           <Route path="/dosha" element={<DoshaPage />} />
           <Route path="/opd" element={<OPDPage />} />
@@ -104,7 +160,7 @@ const App = () => {
           <Route path="/naadi" element={<NaadiPage />} />
           <Route path="/service/remedios" element={<RemediosPage />} />
           <Route path="/service/therapy" element={<TherapyPage />} />
-          <Route path="/blog" element={<BlogPage userId={userId} />} />
+          <Route path="/subscribe" element={<Subscribe userId={userId} />} />
           <Route path="/cart" element={<CartSection userId={userId} />} />
           <Route path="/orders/:id" element={<OrderDetails />} />
           <Route path="/order/thank-you" element={<ThankYou />} />
@@ -113,28 +169,28 @@ const App = () => {
           {/* Admin */}
           <Route element={<RequireAdmin />}>
             <Route path="/admin" element={<AdminShell />}>
-              <Route index element={<DashboardBody />} />
-              <Route path="catalog" element={<CatalogPage />} />
-              <Route path="inventory" element={<InventoryPage />} />
-              <Route path="pricing" element={<PricingPage />} />
-              <Route path="orders" element={<OrderPage />} />
-              <Route path="catalog/AddProdPage" element={<AddProductPage />} />
-              <Route path="returns" element={<ReturnPage />} />
-              <Route path="users" element={<CustomerPage />} />
-              <Route path="pricing/coupon/CouponPage" element={<CouponPage />} />
-              <Route path="inventory/AddStockPage" element={<AddStockPage />} />
-              <Route path="campaigns/announcements" element={<AnnouncementsPage />} />
-              <Route path="subscriptions" element={<SubscriptionPage />} />
-               <Route
+            <Route index element={<DashboardBody />} />
+            <Route path="catalog" element={<CatalogPage />} />
+            <Route path="inventory" element={<InventoryPage />} />
+            <Route path="pricing" element={<PricingPage />} />
+            <Route path="orders" element={<OrderPage />} />
+            <Route path="catalog/AddProdPage" element={<AddProductPage />} />
+            <Route path="returns" element={<ReturnPage />} />
+            <Route path="users" element={<CustomerPage />} />
+            <Route path="pricing/coupon/CouponPage" element={<CouponPage />} />
+            <Route path="inventory/AddStockPage" element={<AddStockPage />} />
+            <Route path="campaigns/announcements" element={<AnnouncementsPage />} />
+            <Route path="subscriptions" element={<SubscriptionPage />} />
+             <Route path="profile" element={<AdminProfilePage />} />
+            <Route
              path="users/:userId/subscriptions"
              element={<AdminUserSubscriptionsHistoryPage />}
            />
-              <Route path="reviews" element={<ReviewPage />} />
-              <Route path="reports" element={<ReportPage />} />
-              <Route path="referralloyalty" element={<ReferralLoyaltyPage />} />  
-            </Route>
+            <Route path="reviews" element={<ReviewPage />} />
+            <Route path="reports" element={<ReportPage />} />
+            <Route path="referralloyalty" element={<ReferralLoyaltyPage />} />
           </Route>
-
+          </Route>
           {/* User Auth Routes */}
           <Route element={<ProtectedRoute />}>
             <Route path="/wishlist" element={<Wishlist />} />

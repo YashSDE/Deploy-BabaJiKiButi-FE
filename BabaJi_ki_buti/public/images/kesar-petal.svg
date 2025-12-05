@@ -1,0 +1,54 @@
+<svg width="180" height="520" viewBox="0 0 180 520" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Outer saffron petal -->
+  <path 
+    d="M92 510
+       C72 420 38 350 28 275
+       C15 185 45 115 90 20
+       C135 115 165 185 152 275
+       C142 350 112 420 92 510Z"
+    fill="url(#outerGrad)"
+  />
+
+  <!-- Inner darker vein-shaded core -->
+  <path
+    d="M92 485
+       C78 410 52 345 45 275
+       C37 195 60 135 92 40
+       C124 135 147 195 139 275
+       C132 345 106 410 92 485Z"
+    fill="url(#innerGrad)"
+    opacity="0.65"
+  />
+
+  <!-- Central highlight -->
+  <path
+    d="M92 160
+       C80 250 85 340 92 380
+       C100 340 104 250 92 160Z"
+    fill="url(#highlightGrad)"
+    opacity="0.35"
+  />
+
+  <defs>
+    <!-- Smooth saffron gradient -->
+    <linearGradient id="outerGrad" x1="90" y1="20" x2="90" y2="510" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ff9f33" />
+      <stop offset="45%" stop-color="#ff4b22" />
+      <stop offset="80%" stop-color="#c2002f" />
+      <stop offset="100%" stop-color="#8a0026" />
+    </linearGradient>
+
+    <!-- Darker inner core for realism -->
+    <linearGradient id="innerGrad" x1="90" y1="40" x2="90" y2="485" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ff6b1d" />
+      <stop offset="50%" stop-color="#d21628" />
+      <stop offset="100%" stop-color="#7a0020" />
+    </linearGradient>
+
+    <!-- Soft highlight -->
+    <radialGradient id="highlightGrad" cx="0.5" cy="0.3" r="1">
+      <stop offset="0%" stop-color="#ffd1a3" />
+      <stop offset="100%" stop-color="transparent" />
+    </radialGradient>
+  </defs>
+</svg>
